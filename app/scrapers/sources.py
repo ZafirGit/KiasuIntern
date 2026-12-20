@@ -1,93 +1,23 @@
-"""Job sources. Every source here is a public, documented or openly published feed:
+"""Company job boards with public APIs, and the list of every source.
 
-* simplify        – community internship lists on GitHub (SimplifyJobs, MIT licence)
 * greenhouse      – Greenhouse Job Board API (public, no auth)  developers.greenhouse.io/job-board.html
 * lever           – Lever Postings API (public, no auth)        github.com/lever/postings-api
 * ashby           – Ashby public Job Posting API                developers.ashbyhq.com/docs/public-job-posting-api
 * smartrecruiters – SmartRecruiters Posting API (public)        developers.smartrecruiters.com
-* mycareersfuture – Singapore government job portal search API (public, used by its own website)
 
-We deliberately do NOT scrape LinkedIn, Indeed, Glassdoor or JobStreet: their terms
-forbid automated collection. Requests are low-volume, once a day, with a delay.
+Singapore job portals are in portals.py; other company career sites (Workday, SuccessFactors, Workable,
+Amazon) are in career_sites.py. Which companies are checked: companies.py and the Settings page.
 Each `scrape_*` function yields Batch objects.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Callable, Iterator
+from typing import Iterator
 
-import httpx
-
-from .base import (Posting, canonical_uid, client, epoch_to_iso, html_to_text, iso_date,
-                   polite_get, ats_from_url)
-
-
-@dataclass
-class Batch:
-    source: str
-    board: str | None              # e.g. "greenhouse:stripe"; None for aggregate feeds
-    postings: list[Posting] = field(default_factory=list)
-    error: str | None = None
-    complete: bool = True          # True if this batch is the full board (lets us detect closures)
-
-
-Log = Callable[[str], None]
-
-SIMPLIFY_FEEDS = [
-    "https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json",
-    "https://raw.githubusercontent.com/SimplifyJobs/Summer2026-Internships/dev/.github/scripts/listings.json",
-]
-
-
-# ------------------------------------------------------------------ Simplify
-def scrape_simplify(ctx: dict, log: Log) -> Iterator[Batch]:
-    seen: set[str] = set()
-    with client() as c:
-        for feed in SIMPLIFY_FEEDS:
-            b = Batch(source="simplify", board=None, complete=False)
-            try:
-                r = polite_get(c, feed)
-                r.raise_for_status()
-                rows = r.json()
-            except Exception as e:  # noqa: BLE001
-                b.error = f"{feed}: {e}"
-                yield b
-                continue
-            for x in rows:
-                if not x.get("is_visible", True):
-                    continue
-                fid = str(x.get("id"))
-                if fid in seen:
-                    continue
-                seen.add(fid)
-                url = x.get("url") or ""
-                b.postings.append(Posting(
-                    uid=canonical_uid(url, f"simplify:{fid}"),
-                    source="simplify",
-                    external_id=fid,
-                    company=x.get("company_name") or "",
-                    title=x.get("title") or "",
-                    url=url, apply_url=url,
-                    location="; ".join(x.get("locations") or []),
-                    category=x.get("category") or "",
-                    terms=[t for t in (x.get("terms") or []) if t and t != "N/A"],
-                    posted_at=epoch_to_iso(x.get("date_posted")),
-                    active=bool(x.get("active", True)),
-                ))
-            log(f"simplify: {len(rows)} listings in feed")
-            yield b
-
-
-def discover_companies(ctx: dict) -> dict[str, list[str]]:
-    """Find ATS board slugs that appear in the Simplify feed (most frequent first)."""
-    from collections import Counter
-    counts: dict[str, Counter] = {"greenhouse": Counter(), "lever": Counter(), "ashby": Counter(), "smartrecruiters": Counter()}
-    for p in ctx.get("_simplify_postings", []):
-        a = ats_from_url(p.url)
-        if a and a[1] and a[0] in counts:
-            counts[a[0]][a[1]] += 1
-    cap = int(ctx["settings"].get("max_discovered_per_ats") or 150)
-    return {k: [s for s, _ in v.most_common(cap)] for k, v in counts.items()}
+from .base import Posting, client, epoch_to_iso, html_to_text, iso_date, polite_get
+from .career_sites import scrape_amazon, scrape_successfactors, scrape_workable, scrape_workday
+from .common import Batch, Log, display_name, singapore_only
+from .portals import (scrape_careersgov, scrape_email_alerts, scrape_gradsingapore, scrape_internsg,
+                      scrape_mycareersfuture)
 
 
 # ---------------------------------------------------------------- Greenhouse
@@ -108,7 +38,7 @@ def scrape_greenhouse(ctx: dict, log: Log) -> Iterator[Batch]:
                     jid = str(j.get("id"))
                     b.postings.append(Posting(
                         uid=f"greenhouse:{jid}", source="greenhouse", board=b.board, external_id=jid,
-                        company=j.get("company_name") or company or slug.title(),
+                        company=j.get("company_name") or company or display_name(slug),
                         title=j.get("title") or "",
                         url=j.get("absolute_url") or f"https://job-boards.greenhouse.io/{slug}/jobs/{jid}",
                         apply_url=j.get("absolute_url") or "",
@@ -151,7 +81,7 @@ def scrape_lever(ctx: dict, log: Log) -> Iterator[Batch]:
                         desc += "\n\n" + j["additionalPlain"]
                     b.postings.append(Posting(
                         uid=f"lever:{j.get('id')}", source="lever", board=b.board, external_id=j.get("id"),
-                        company=slug.replace("-", " ").title(),
+                        company=display_name(slug),
                         title=j.get("text") or "",
                         url=j.get("hostedUrl") or "", apply_url=j.get("applyUrl") or j.get("hostedUrl") or "",
                         location=cats.get("location") or ", ".join(cats.get("allLocations") or []),
@@ -183,7 +113,7 @@ def scrape_ashby(ctx: dict, log: Log) -> Iterator[Batch]:
                         (s.get("location") or "") for s in (j.get("secondaryLocations") or []) if isinstance(s, dict)]
                     b.postings.append(Posting(
                         uid=f"ashby:{str(j.get('id')).lower()}", source="ashby", board=b.board, external_id=j.get("id"),
-                        company=slug.replace("-", " ").title(),
+                        company=display_name(slug),
                         title=j.get("title") or "",
                         url=j.get("jobUrl") or "", apply_url=j.get("applyUrl") or j.get("jobUrl") or "",
                         location="; ".join(x for x in locs if x),
@@ -200,13 +130,16 @@ def scrape_ashby(ctx: dict, log: Log) -> Iterator[Batch]:
 def scrape_smartrecruiters(ctx: dict, log: Log) -> Iterator[Batch]:
     with client() as c:
         for slug in ctx["boards"].get("smartrecruiters", []):
-            # We query with q=intern, so this is not the full board: don't infer closures.
-            b = Batch(source="smartrecruiters", board=f"smartrecruiters:{slug.lower()}", complete=False)
+            # With Singapore as the only location we read the company's whole Singapore list, so a posting that
+            # is missing from it has closed. Otherwise we search for "intern" and can't tell.
+            sg = singapore_only(ctx)
+            query = {"country": "sg"} if sg else {"q": "intern"}
+            b = Batch(source="smartrecruiters", board=f"smartrecruiters:{slug.lower()}", complete=sg)
             try:
                 offset = 0
                 while offset < 500:
                     r = polite_get(c, f"https://api.smartrecruiters.com/v1/companies/{slug}/postings",
-                                   params={"q": "intern", "limit": 100, "offset": offset})
+                                   params={**query, "limit": 100, "offset": offset})
                     if r.status_code == 404:
                         b.error = f"{slug}: company not found"
                         break
@@ -215,7 +148,8 @@ def scrape_smartrecruiters(ctx: dict, log: Log) -> Iterator[Batch]:
                     content = data.get("content") or []
                     for j in content:
                         loc = j.get("location") or {}
-                        loc_s = ", ".join(x for x in [loc.get("city"), loc.get("region"), loc.get("country")] if x)
+                        country = "Singapore" if loc.get("country") == "sg" else loc.get("country")
+                        loc_s = ", ".join(dict.fromkeys(x for x in [loc.get("city"), loc.get("region"), country] if x))
                         if loc.get("remote"):
                             loc_s = (loc_s + " (Remote)").strip()
                         jid = str(j.get("id"))
@@ -232,91 +166,25 @@ def scrape_smartrecruiters(ctx: dict, log: Log) -> Iterator[Batch]:
                     offset += len(content)
                     if not content or offset >= int(data.get("totalFound") or 0):
                         break
+                else:
+                    b.complete = False  # more openings than we read
             except Exception as e:  # noqa: BLE001
                 b.error = f"{slug}: {e}"
             yield b
 
 
-# ------------------------------------------------------------ MyCareersFuture
-MCF_SEARCH = "https://api.mycareersfuture.gov.sg/v2/search"
-
-
-def _mcf_queries(settings: dict) -> list[str]:
-    """Turn the keyword list into a handful of distinct searches."""
-    qs = []
-    for kw in settings.get("keywords", []):
-        q = kw.lower().replace("internship", "intern").strip()
-        if "intern" not in q:
-            q += " intern"
-        if q not in qs:
-            qs.append(q)
-    return qs[:30]
-
-
-def _mcf_posted(meta: dict) -> str | None:
-    """newPostingDate is date-only; createdAt has the exact time. Use createdAt when it is the same day."""
-    new = iso_date(meta.get("newPostingDate") or meta.get("originalPostingDate"))
-    created = iso_date(meta.get("createdAt"))
-    if created and (not new or created[:10] == new[:10]):
-        return created
-    return new
-
-
-def scrape_mycareersfuture(ctx: dict, log: Log) -> Iterator[Batch]:
-    b = Batch(source="mycareersfuture", board=None, complete=False)
-    errors = []
-    seen = set()
-    with client() as c:
-        for q in _mcf_queries(ctx["settings"]):
-            try:
-                import time
-                time.sleep(0.5)
-                r = c.post(MCF_SEARCH, params={"limit": 100, "page": 0},
-                           json={"sessionId": "", "search": q, "categories": [], "employmentTypes": [],
-                                 "postingCompany": [], "sortBy": ["new_posting_date"]})
-                if r.status_code != 200:  # older public endpoint
-                    r = c.get("https://api.mycareersfuture.gov.sg/v2/jobs",
-                              params={"search": q, "limit": 100, "page": 0, "sortBy": "new_posting_date"})
-                if r.status_code != 200:
-                    errors.append(f"'{q}': HTTP {r.status_code}")
-                    continue
-                for j in r.json().get("results", []):
-                    uuid = j.get("uuid")
-                    if not uuid or uuid in seen:
-                        continue
-                    seen.add(uuid)
-                    meta = j.get("metadata") or {}
-                    addr = j.get("address") or {}
-                    loc = "Singapore"
-                    if addr.get("isOverseas"):
-                        loc = addr.get("overseasCountry") or "Overseas"
-                    url = meta.get("jobDetailsUrl") or f"https://www.mycareersfuture.gov.sg/job/{uuid}"
-                    b.postings.append(Posting(
-                        uid=f"mcf:{uuid}", source="mycareersfuture", external_id=uuid,
-                        company=((j.get("postedCompany") or {}).get("name") or
-                                 (j.get("hiringCompany") or {}).get("name") or ""),
-                        title=j.get("title") or "",
-                        url=url, apply_url=url,
-                        location=loc,
-                        category=", ".join(x.get("category", "") for x in (j.get("categories") or []) if isinstance(x, dict)),
-                        description=html_to_text(j.get("description") or ""),
-                        posted_at=_mcf_posted(meta),
-                        deadline=iso_date(meta.get("expiryDate")),
-                    ))
-            except httpx.HTTPError as e:
-                errors.append(f"'{q}': {e}")
-    if errors and not b.postings:
-        b.error = "; ".join(errors[:3])
-    elif errors:
-        log(f"mycareersfuture: {len(errors)} searches failed, e.g. {errors[0]}")
-    yield b
-
-
 SCRAPERS = {
-    "simplify": scrape_simplify,
+    "mycareersfuture": scrape_mycareersfuture,
+    "internsg": scrape_internsg,
+    "careersgov": scrape_careersgov,
+    "gradsingapore": scrape_gradsingapore,
     "greenhouse": scrape_greenhouse,
     "lever": scrape_lever,
     "ashby": scrape_ashby,
     "smartrecruiters": scrape_smartrecruiters,
-    "mycareersfuture": scrape_mycareersfuture,
+    "workable": scrape_workable,
+    "successfactors": scrape_successfactors,
+    "amazon": scrape_amazon,
+    "email_alerts": scrape_email_alerts,  # after the others, so duplicates of their postings are left out
+    "workday": scrape_workday,            # last: it is the slowest
 }

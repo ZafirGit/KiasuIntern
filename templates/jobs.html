@@ -41,9 +41,7 @@
     {% for s in statuses %}<option value="{{ s }}">{{ s|capitalize }}</option>{% endfor %}
   </select>
   <select id="f-src">
-    <option value="">All sources</option><option value="mycareersfuture">MyCareersFuture</option><option value="greenhouse">Greenhouse</option>
-    <option value="lever">Lever</option><option value="ashby">Ashby</option><option value="smartrecruiters">SmartRecruiters</option>
-    <option value="simplify">Simplify lists</option><option value="manual">Added by me</option>
+    <option value="">All sources</option>
   </select>
   <select id="f-sort"><option value="posted">Newest posted</option><option value="start">Earliest start date</option><option value="seen">Newest found</option><option value="company">Company A–Z</option></select>
   <label class="chk"><input type="checkbox" id="f-exp" checked> Expired</label>
@@ -78,6 +76,7 @@
 <script>
 const STATUS = { active: ['ok', 'Open'], out_of_timeframe: ['warn', 'Out of timeframe'], expired: ['bad', 'Expired'] };
 const APP_STATUSES = {{ statuses|tojson }};
+document.getElementById('f-src').insertAdjacentHTML('beforeend', Object.entries(SOURCES).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''));
 const ICON = {
   cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -123,8 +122,9 @@ function card(j) {
       <a class="title" href="/job/${j.id}">${esc(j.title)}</a>
       <div class="meta">
         ${period}
-        <span class="mi" title="When the company posted it (Singapore time)">${ICON.clock}Posted ${fmtPosted(j.posted_at)}${j.posted_at ? ` · ${ago(j.posted_at)}` : ''}</span>
+        <span class="mi" title="When the company posted it (Singapore time)">${ICON.clock}${j.posted_at ? "Posted " : ""}${fmtPosted(j.posted_at)}${j.posted_at ? ` · ${ago(j.posted_at)}` : ''}</span>
         <span class="mi">${ICON.pin}${esc((j.location || '').slice(0, 60))}</span>
+        <span class="mi muted">via ${esc(SOURCES[j.source] || j.source)}</span>
         ${j.deadline ? `<span class="mi">${ICON.flag}Apply by ${fmtDate(j.deadline)}</span>` : ''}
       </div>
       ${reasons}

@@ -57,7 +57,7 @@ async function load() {
   document.getElementById('head').innerHTML = `
     <div class="row" style="align-items:flex-start">
       <div class="grow">
-        <div class="company muted" style="font-weight:600">${esc(job.company)} · via ${esc(job.source)}</div>
+        <div class="company muted" style="font-weight:600">${esc(job.company)} · via ${esc(SOURCES[job.source] || job.source)}</div>
         <h1 style="margin:4px 0 10px">${esc(job.title)}</h1>
         <div><span class="pill ${st[0]}">${st[1]}</span>${job.status_reasons.map(r => `<span class="pill">${esc(r)}</span>`).join('')}
           ${job.matched.map(k => `<span class="pill kw">${esc(k)}</span>`).join('')}</div>

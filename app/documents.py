@@ -23,9 +23,22 @@ def extract_text(path: Path) -> str:
 
 
 # ------------------------------------------------------------- job descriptions
+# These sites forbid automated access. Postings from them arrive through your job-alert emails or
+# are added by hand, and the app never opens their pages itself.
+NO_AUTOMATION = ("linkedin.com", "indeed.com", "glassdoor.", "jobstreet.", "jobsdb.", "glints.com", "nodeflair.com")
+
+
+def no_automation(url: str) -> bool:
+    from urllib.parse import urlparse
+    host = (urlparse(url or "").hostname or "").lower()
+    return any(host == d or host.endswith("." + d) or (d.endswith(".") and (host.startswith(d) or "." + d in host))
+               for d in NO_AUTOMATION)
+
+
 def description_from_api(url: str) -> str:
     """Fetch a posting's description from the ATS's public API, if it is a known ATS."""
     from .scrapers.base import ats_from_url, client, html_to_text
+    from .scrapers.portals import internsg_description, mcf_detail
     from .scrapers.sources import greenhouse_description
     a = ats_from_url(url or "")
     text = ""
@@ -47,13 +60,11 @@ def description_from_api(url: str) -> str:
                     text = "\n\n".join(f"{v.get('title','')}\n{html_to_text(v.get('text',''))}"
                                        for v in secs.values() if isinstance(v, dict))
         elif "mycareersfuture.gov.sg" in (url or ""):
-            import re as _re
-            m = _re.search(r"([0-9a-f]{32})", url)
+            m = re.search(r"([0-9a-f]{32})", url)
             if m:
-                with client() as c:
-                    r = c.get(f"https://api.mycareersfuture.gov.sg/v2/jobs/{m.group(1)}")
-                    if r.status_code == 200:
-                        text = html_to_text(r.json().get("description") or "")
+                text = (mcf_detail(m.group(1)) or {}).get("description", "")
+        elif "internsg.com/job/" in (url or ""):
+            text = internsg_description(url)
     except Exception:  # noqa: BLE001
         text = ""
     return (text or "").strip()
@@ -65,7 +76,7 @@ def ensure_description(job: dict) -> str:
         return job["description"]
     url = job.get("url") or job.get("apply_url") or ""
     text = description_from_api(url)
-    if not text and url:
+    if not text and url and not no_automation(url):
         text = _page_text(url)
     text = (text or "").strip()
     if text:

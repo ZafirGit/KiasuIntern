@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 import traceback
+from datetime import date, datetime, timedelta
 
 from .. import db
 from ..matching import detect_terms, internship_period, location_allowed, match_keywords
-from ..settings import get_companies, get_discovered, get_settings, set_discovered
-from .base import Posting, ats_from_url
-from .sources import SCRAPERS, discover_companies
+from ..settings import get_companies, get_settings
+from .base import Posting
+from .sources import SCRAPERS
 
 _lock = threading.Lock()
 _state = {"running": False, "log": [], "run_id": None}
@@ -24,11 +26,9 @@ def _log(msg: str) -> None:
     print(f"[scrape] {msg}", flush=True)
 
 
-def _upsert(p: Posting, matched: list[str], company_names: dict) -> bool:
+def _upsert(p: Posting, matched: list[str]) -> bool:
     """Insert or merge a posting. Returns True if it is new."""
     now = db.now_iso()
-    if p.board and p.board in company_names:
-        p.company = company_names[p.board]
     terms = list(dict.fromkeys(p.terms + detect_terms(p.title)))
     existing = db.query_one("SELECT * FROM jobs WHERE uid=?", (p.uid,))
     if not existing:
@@ -40,30 +40,43 @@ def _upsert(p: Posting, matched: list[str], company_names: dict) -> bool:
         db.execute(
             """INSERT INTO jobs(uid, source, board, external_id, company, title, location, url, apply_url,
                    description, category, terms, period_start, period_end, period_estimated, period_basis,
-                   posted_at, deadline, source_active, matched_keywords, first_seen, last_seen)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   posted_at, deadline, source_active, matched_keywords, is_intern, first_seen, last_seen)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (p.uid, p.source, p.board, p.external_id, p.company, p.title, p.location, p.url, p.apply_url,
              p.description, p.category, json.dumps(terms), per.get("start"), per.get("end"),
              int(bool(per.get("estimated"))), per.get("basis"), p.posted_at, p.deadline, int(p.active),
-             json.dumps(matched), now, now))
+             json.dumps(matched), int(p.is_intern), now, now))
         return True
     old_terms = db.jloads(existing["terms"], [])
     merged_terms = list(dict.fromkeys(old_terms + terms))
-    # Prefer a timestamp with a time of day over a bare date.
-    if p.posted_at and existing.get("posted_at") and "T" in existing["posted_at"] and "T" not in p.posted_at:
+    # Prefer a timestamp with a time of day over a bare date, unless the posting was re-posted on a later day.
+    if p.posted_at and existing.get("posted_at") and "T" in existing["posted_at"] and "T" not in p.posted_at \
+            and p.posted_at <= _sg_day(existing["posted_at"]):
         p.posted_at = existing["posted_at"]
     db.execute(
         """UPDATE jobs SET
-              board=COALESCE(board, ?), company=CASE WHEN source='simplify' THEN company ELSE COALESCE(NULLIF(?, ''), company) END,
+              board=COALESCE(board, ?), company=COALESCE(NULLIF(?, ''), company),
               title=?, location=COALESCE(NULLIF(?, ''), location), url=COALESCE(NULLIF(?, ''), url),
               apply_url=COALESCE(NULLIF(?, ''), apply_url), description=COALESCE(NULLIF(?, ''), description),
               category=COALESCE(NULLIF(?, ''), category), terms=?, posted_at=COALESCE(?, posted_at),
-              deadline=COALESCE(?, deadline), source_active=?, matched_keywords=?, last_seen=?
+              deadline=COALESCE(?, deadline), source_active=?, matched_keywords=?, is_intern=?, last_seen=?
            WHERE uid=?""",
         (p.board, p.company, p.title, p.location, p.url, p.apply_url, p.description, p.category,
-         json.dumps(merged_terms), p.posted_at, p.deadline, int(p.active), json.dumps(matched), now, p.uid))
+         json.dumps(merged_terms), p.posted_at, p.deadline, int(p.active), json.dumps(matched), int(p.is_intern), now, p.uid))
     refresh_period(p.uid)
     return False
+
+
+def _sg_day(ts: str) -> str:
+    return (datetime.fromisoformat(ts) + timedelta(hours=8)).date().isoformat()
+
+
+def _duplicate(p: Posting) -> bool:
+    """A job-alert email about a posting we already have from another source."""
+    def key(s: str) -> str:
+        return re.sub(r"\b(pte|ltd|private|limited|singapore)\b|[^a-z0-9]", "", (s or "").lower())
+    return any(key(r["company"]) == key(p.company) for r in db.query(
+        "SELECT company FROM jobs WHERE uid<>? AND source_active=1 AND title=? COLLATE NOCASE", (p.uid, p.title)))
 
 
 def refresh_period(uid: str) -> None:
@@ -97,25 +110,16 @@ def run_scrape(trigger: str = "manual") -> dict:
         settings = get_settings()
         enabled = settings.get("sources", {})
         boards = get_companies()
-        ctx = {"settings": settings, "boards": boards, "_simplify_postings": []}
+        ctx = {"settings": settings, "boards": boards}
         kw, it, ex = settings["keywords"], settings["intern_terms"], settings["exclude_keywords"]
         locs = settings.get("locations") or []
-        from datetime import date, timedelta
         closed_cutoff = (date.today() - timedelta(days=int(settings.get("keep_closed_days") or 60))).isoformat()
-        company_names: dict[str, str] = {}
+        # Postings stored before closures were tracked for this source.
+        db.execute("UPDATE jobs SET board='mycareersfuture:all' WHERE source='mycareersfuture' AND board IS NULL")
 
-        order = ["simplify", "greenhouse", "lever", "ashby", "smartrecruiters", "mycareersfuture"]
-        for name in order:
+        for name in SCRAPERS:
             if not enabled.get(name):
                 continue
-            if name == "greenhouse" and settings.get("auto_discover_companies"):
-                disc = discover_companies(ctx) if ctx["_simplify_postings"] else get_discovered()
-                if ctx["_simplify_postings"]:
-                    set_discovered(disc)
-                for ats, slugs in disc.items():
-                    base = [s.lower() for s in boards.get(ats, [])]
-                    boards[ats] = boards.get(ats, []) + [s for s in slugs if s.lower() not in base]
-                _log("boards to check: " + ", ".join(f"{k}={len(v)}" for k, v in boards.items()))
             src = {"fetched": 0, "matched": 0, "new": 0, "errors": [], "boards": 0}
             _log(f"{name}: starting")
             try:
@@ -125,25 +129,19 @@ def run_scrape(trigger: str = "manual") -> dict:
                         src["errors"].append(batch.error)
                         continue
                     src["fetched"] += len(batch.postings)
-                    if name == "simplify":
-                        ctx["_simplify_postings"].extend(batch.postings)
-                        for p in batch.postings:
-                            a = ats_from_url(p.url)
-                            if a and a[1]:
-                                company_names.setdefault(f"{a[0]}:{a[1].lower()}", p.company)
                     seen_uids = []
                     for p in batch.postings:
                         seen_uids.append(p.uid)
                         if not location_allowed(p.location, locs):
                             continue
-                        matched = match_keywords(p.title, kw, it, ex)
-                        if not matched:
+                        matched = match_keywords(p.title, kw, it, ex, p.is_intern)
+                        if not matched or (name == "email_alerts" and _duplicate(p)):
                             continue
                         if not p.active and (p.posted_at or "") < closed_cutoff and \
                                 not db.query_one("SELECT 1 FROM jobs WHERE uid=?", (p.uid,)):
                             continue  # long-closed posting we never stored: skip it
                         src["matched"] += 1
-                        if _upsert(p, matched, company_names):
+                        if _upsert(p, matched):
                             src["new"] += 1
                     if batch.board and batch.complete:
                         # Anything we stored from this board that is no longer listed has closed.

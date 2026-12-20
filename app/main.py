@@ -20,8 +20,9 @@ from . import applications, contacts, db, documents, gmail, llm, notify, outreac
 from .agent import runner
 from .config import ROOT, SCREENSHOT_DIR, UPLOAD_DIR
 from .matching import internship_period, location_allowed, match_keywords, posting_status
-from .settings import (DEFAULTS, get_companies, get_discovered, get_profile, get_settings, set_companies,
-                       update_profile, update_settings)
+from .scrapers.companies import CHECK_YOURSELF
+from .settings import (DEFAULTS, get_companies, get_profile, get_settings, set_companies, update_profile,
+                       update_settings)
 
 scheduler = BackgroundScheduler()
 
@@ -182,9 +183,9 @@ def api_jobs(q: str = "", show_expired: bool = True, show_oot: bool = True,
     if source:
         sql += " AND source = ?"
         params.append(source)
-    order = {"posted": "COALESCE(posted_at, first_seen) DESC", "company": "company COLLATE NOCASE, title",
+    order = {"posted": "posted_at IS NULL, posted_at DESC, first_seen DESC", "company": "company COLLATE NOCASE, title",
              "start": "period_start IS NULL, period_start, COALESCE(posted_at, first_seen) DESC",
-             "seen": "first_seen DESC"}.get(sort, "COALESCE(posted_at, first_seen) DESC")
+             "seen": "first_seen DESC"}.get(sort, "posted_at IS NULL, posted_at DESC, first_seen DESC")
     sql += f" ORDER BY {order} LIMIT ?"
     params.append(limit)
     rows = [_decorate(r, s) for r in db.query(sql, params)]
@@ -280,10 +281,9 @@ def api_scrape_state():
 # ---------------------------------------------------------------- settings
 @app.get("/api/settings")
 def api_settings():
-    import os
     from .config import ENV_FILE
     return {"settings": get_settings(), "defaults": DEFAULTS, "companies": get_companies(),
-            "discovered": get_discovered(), "gmail": gmail.status(), "llm_available": llm.available(), "ai": llm.describe(),
+            "check_yourself": [{"name": n, "url": u} for n, u in CHECK_YOURSELF], "gmail": gmail.status(), "llm_available": llm.available(), "ai": llm.describe(),
             "env_file": str(ENV_FILE), "env_file_exists": ENV_FILE.exists(),
             "search_provider": contacts.search_provider(), "smtp_configured": outreach.smtp_configured()}
 
@@ -303,8 +303,8 @@ def rematch() -> int:
     """Re-check stored postings against the current keywords and locations."""
     s = get_settings()
     n = 0
-    for r in db.query("SELECT id, title, location FROM jobs WHERE source <> 'manual'"):
-        m = match_keywords(r["title"], s["keywords"], s["intern_terms"], s["exclude_keywords"])
+    for r in db.query("SELECT id, title, location, is_intern FROM jobs WHERE source <> 'manual'"):
+        m = match_keywords(r["title"], s["keywords"], s["intern_terms"], s["exclude_keywords"], bool(r["is_intern"]))
         if not location_allowed(r["location"] or "", s.get("locations") or []):
             m = []
         db.execute("UPDATE jobs SET matched_keywords=? WHERE id=?", (json.dumps(m), r["id"]))
@@ -431,7 +431,10 @@ def api_doc_export(doc_id: int, fmt: str):
 @app.post("/api/jobs/{job_id}/apply")
 def api_apply(job_id: int):
     _job(job_id)
-    return {"run_id": runner.enqueue(job_id)}
+    try:
+        return {"run_id": runner.enqueue(job_id)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/apply_url")
@@ -439,7 +442,10 @@ def api_apply_url(body: dict = Body(...)):
     url = (body.get("url") or "").strip()
     if not url.startswith("http"):
         raise HTTPException(400, "Enter a full URL starting with http")
-    return {"run_id": runner.enqueue(None, url)}
+    try:
+        return {"run_id": runner.enqueue(None, url)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/agents")

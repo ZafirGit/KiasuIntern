@@ -52,10 +52,12 @@ def is_internship(title: str, intern_terms: list[str]) -> bool:
     return False
 
 
-def match_keywords(title: str, keywords: list[str], intern_terms: list[str], exclude: list[str]) -> list[str]:
+def match_keywords(title: str, keywords: list[str], intern_terms: list[str], exclude: list[str],
+                   is_intern: bool = False) -> list[str]:
     """Return the keywords that match a title. A keyword matches when every
-    meaningful word of it (ignoring 'intern') appears in the title."""
-    if not is_internship(title, intern_terms):
+    meaningful word of it (ignoring 'intern') appears in the title. `is_intern` is for sources
+    that label a posting as an internship even when its title doesn't say so."""
+    if not is_intern and not is_internship(title, intern_terms):
         return []
     low = (title or "").lower()
     for ex in exclude:

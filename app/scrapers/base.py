@@ -29,6 +29,7 @@ class Posting:
     active: bool = True
     board: str | None = None
     external_id: str | None = None
+    is_intern: bool = False          # the source itself labels it an internship
 
 
 def client() -> httpx.Client:

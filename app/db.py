@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     matched_keywords TEXT,              -- JSON list
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
-    app_status TEXT DEFAULT 'new',      -- new/saved/applying/applied/interview/offer/rejected/ignored
+    is_intern INTEGER DEFAULT 0,        -- 1 = the source labels it an internship (the title may not)
+    app_status TEXT DEFAULT 'new',      -- new/saved/applying/applied/assessment/interview/offer/rejected/withdrawn/ignored
     notes TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_posted ON jobs(posted_at);
@@ -208,7 +209,7 @@ def tx():
 
 MIGRATIONS = {
     "jobs": {"period_start": "TEXT", "period_end": "TEXT", "period_estimated": "INTEGER DEFAULT 0",
-             "period_basis": "TEXT", "board": "TEXT"},
+             "period_basis": "TEXT", "board": "TEXT", "is_intern": "INTEGER DEFAULT 0"},
 }
 
 

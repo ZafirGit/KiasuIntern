@@ -79,7 +79,7 @@ button.ghost,.btn.ghost{background:transparent;border-color:transparent} button.
 
 /* ---------- stats ---------- */
 .stats{display:grid;grid-template-columns:repeat(3,minmax(150px,1fr)) minmax(520px,2.4fr);gap:14px;margin-bottom:18px;align-items:stretch}
-@media (max-width:1200px){.stats{grid-template-columns:repeat(3,1fr)} .stats .tf{grid-column:1/-1}}
+@media (max-width:1400px){.stats{grid-template-columns:repeat(3,1fr)} .stats .tf{grid-column:1/-1}}
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow);cursor:pointer;transition:transform .12s,box-shadow .12s;position:relative;overflow:hidden}
 .stat:hover{transform:translateY(-1px);box-shadow:var(--shadow-lg)}
 .stat .lbl{font-size:12.5px;color:var(--muted);font-weight:600}

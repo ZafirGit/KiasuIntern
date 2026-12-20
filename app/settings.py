@@ -62,16 +62,22 @@ DEFAULTS: dict = {
 
     # ---- Sources -----------------------------------------------------------
     "sources": {
-        "simplify": True,           # community-maintained internship lists on GitHub (public, MIT-licensed)
-        "greenhouse": True,         # public Greenhouse Job Board API
-        "lever": True,              # public Lever Postings API
-        "ashby": True,              # public Ashby Job Board API
-        "smartrecruiters": True,    # public SmartRecruiters Posting API
-        "mycareersfuture": True,    # Singapore government job portal (public search API)
+        # Singapore job portals
+        "mycareersfuture": True,
+        "internsg": True,
+        "careersgov": True,
+        "gradsingapore": True,
+        "email_alerts": True,       # LinkedIn / Indeed / JobStreet alert emails (needs Gmail connected)
+        # Companies' own career sites
+        "greenhouse": True,
+        "lever": True,
+        "ashby": True,
+        "smartrecruiters": True,
+        "workday": True,
+        "successfactors": True,
+        "workable": True,
+        "amazon": True,
     },
-    # Auto-add companies discovered in the internship feeds to the ATS company lists.
-    "auto_discover_companies": True,
-    "max_discovered_per_ats": 300,
 
     # ---- Schedule ----------------------------------------------------------
     "daily_scrape_enabled": True,
@@ -124,6 +130,8 @@ def _get(key: str, defaults: dict) -> dict:
     data = copy.deepcopy(defaults)
     if row:
         stored = db.jloads(row["value"], {})
+        if isinstance(stored.get("sources"), dict):  # leave out sources that no longer exist
+            stored["sources"] = {k: v for k, v in stored["sources"].items() if k in defaults["sources"]}
         for k, v in stored.items():
             if isinstance(v, dict) and isinstance(data.get(k), dict):
                 data[k].update(v)
@@ -169,20 +177,10 @@ def get_companies() -> dict:
     """ATS company slugs to poll: {"greenhouse": [...], "lever": [...], ...}."""
     from .scrapers.companies import SEED_COMPANIES
     row = db.query_one("SELECT value FROM settings WHERE key='companies'")
-    if row:
-        return db.jloads(row["value"], copy.deepcopy(SEED_COMPANIES))
-    return copy.deepcopy(SEED_COMPANIES)
+    stored = db.jloads(row["value"], {}) if row else {}
+    return {k: stored[k] if k in stored else list(v) for k, v in SEED_COMPANIES.items()}
 
 
 def set_companies(companies: dict) -> None:
     clean = {k: sorted({s.strip() for s in v if s and s.strip()}) for k, v in companies.items()}
     _put("companies", clean)
-
-
-def get_discovered() -> dict:
-    row = db.query_one("SELECT value FROM settings WHERE key='discovered_companies'")
-    return db.jloads(row["value"], {}) if row else {}
-
-
-def set_discovered(d: dict) -> None:
-    _put("discovered_companies", d)

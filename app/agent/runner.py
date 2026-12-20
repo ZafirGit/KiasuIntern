@@ -79,6 +79,9 @@ def enqueue(job_id: int | None, url: str | None = None) -> int:
     start = url or (job and (job.get("apply_url") or job.get("url")))
     if not start:
         raise ValueError("No URL to apply to")
+    if documents.no_automation(start):
+        raise ValueError("LinkedIn, Indeed and similar job boards don't allow automated visitors. Open the posting yourself, "
+                         "follow Apply to the company's own site, then paste that address on the Agents page.")
     now = db.now_iso()
     run_id = db.execute(
         "INSERT INTO agent_runs(job_id, start_url, status, message, created_at, updated_at) VALUES(?,?,?,?,?,?)",
