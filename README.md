@@ -11,7 +11,8 @@ An all-in-one internship application platform for **Singapore** that runs on you
 * **Tailored resumes and cover letters**: the AI (Google Gemini, free tier) rewrites your master resume for each posting (without inventing anything) and writes cover letters in **your own voice**, learned from writing samples you give it.
 * **Recruiter & HR contacts** (new): for any posting, finds who to contact (recruiter or HR names, public LinkedIn profiles and emails) from the posting itself, the company's website and web search. Every contact shows where it came from and how sure the app is.
 * **Outreach emails** (new): the AI drafts a short, personal email to that contact. You read and edit it, then **you** press Send (and confirm), or open it in Gmail. Nothing is ever sent automatically.
-* **Tracker**: mark each posting as saved / applying / applied / interview / offer / rejected, and keep notes.
+* **Applications tracker** (new): one page with everything you have applied for, its stage (applied, assessment, interview, offer, rejected, withdrawn), next steps, notes and history. Postings you mark as *applied* appear there by themselves; add others by hand.
+* **Reply alerts** (new): connect Gmail (read-only) and the app tells you with a Windows notification when a company replies.
 
 Everything (database, documents, browser logins) stays in the `data` folder on your laptop.
 
@@ -59,14 +60,15 @@ You need about 15 minutes and an internet connection.
    Do **not** put your address, NRIC or similar here; the agents ask you for those each time and never store them.
 2. **Profile & voice → Master resume**: upload your full resume (PDF or DOCX). Check the extracted text and fix anything the PDF reader mangled. Save.
 3. **Profile & voice → Your writing voice**: add 2–5 pieces you wrote yourself (old cover letters, personal statements, essays, LinkedIn posts). Press **Analyse my voice**. You can edit the resulting style guide.
-4. **Settings**: review keywords, the timeframe and the morning scrape time. *Locations to keep* is set to Singapore. Add companies that hire interns in Singapore to the job-board lists. Save.
-5. **Postings → Scrape now**. The first scrape takes a few minutes (it checks a few hundred company job boards). After that it runs every morning by itself.
+4. **Settings**: review keywords, the timeframe and the morning scrape time. *Locations to keep* is set to Singapore. The company list already has about 120 employers that hire in Singapore; add or remove any. Save.
+5. **Postings → Scrape now**. The first scrape takes a while (it checks every portal and about 120 company career sites, with pauses so no site is overloaded). After that it runs every morning by itself.
 6. **Try an agent safely first**: on the **Agents** page paste `http://127.0.0.1:8765/demo/posting.html` and press **Send agent**. It's a fake application form. Watch the browser window, answer its questions in the app, and see how the review step works.
 
 ## Day-to-day use
 
 * **Postings**: each card shows the internship dates, the exact time it was posted (SGT), location and deadline. Filter by text, your status and source; sort by newest or earliest start; hide or show expired / out-of-timeframe postings; click a count at the top to show only that group; change the timeframe at the top. Click a role to open it.
 * **Posting page**: see the dates and where they came from (fix them with *edit* if the posting was unclear), fetch the full job description, **Tailor my resume**, **Write cover letter** (with optional notes on what to mention), edit the result, download DOCX or PDF, and press **Apply with an agent**. The agent uploads the newest tailored resume (as PDF) and cover letter for that posting, or your master resume if there's no tailored one.
+* **Applications**: see *Tracking your applications* below.
 * **Agents**: each run shows what the agent did (with screenshots), questions waiting for you (🔒 = sensitive), and buttons: *Continue*, *Submit for me*, *I submitted it myself*, *Cancel*. The nav bar shows a badge when an agent is waiting for you. Up to 3 agents run at once, each in its own browser window.
 * **Recruiters**: pick a posting and press **Find contacts**, or press *Find recruiter / HR* on a posting page. See below.
 * **Emails**: write, edit and send outreach drafts. The nav bar shows how many drafts are waiting for you.
@@ -80,6 +82,29 @@ You need about 15 minutes and an internet connection.
 * Open-ended questions (“Why do you want to join us?”) are drafted by the AI in your voice and marked “review it” in the activity log.
 * With **auto-submit off** (the default) the agent never presses the final Submit without you. Screenshots are not taken while sensitive answers are on screen.
 * Workday and similar sites need an account per company. The agent pauses so you can sign in or create one in its browser window; the login is remembered for next time.
+
+## Tracking your applications
+
+The **Applications** page lists everything you have applied for. An application appears there when you set a posting to *applied*, when an agent submits one, or when you press **+ Add application** (for roles you applied to elsewhere). Click one to edit it, set a next step and date, write notes and see its history.
+
+**Optional: reply alerts with Gmail.** You set this up once, for free:
+
+1. Open [Google Cloud](https://console.cloud.google.com/projectcreate), sign in with the Gmail you apply with, and create a project called “Internship Hub”.
+2. Turn on the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) for it.
+3. Open [Google Auth Platform](https://console.cloud.google.com/auth/overview), press **Get started**, and choose **External**.
+4. Under **Audience**, press **Publish app**. If it stays in *Testing*, Google signs you out every 7 days.
+5. Under **Clients**, create a client of type **Desktop app**. Copy the client ID and secret into `.env`:
+   ```
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   ```
+6. Restart the app, open **Applications** and press **Connect Gmail**. Google warns that it hasn't verified the app; that is because it is your own private app. Choose *Advanced* → *Go to Internship Hub*, and allow it to read your email.
+
+How it works:
+* While the app is running it checks every 10 minutes (change it in **Settings**) for emails from companies in your list. It can't send, change or delete email.
+* Replies are sorted into received / assessment / interview / offer / rejected by simple rules on your laptop, not by the AI. They can be wrong, so the app only **suggests** a new status; you press the button to accept it.
+* Automatic “we received your application” emails go into the history without a notification. If one is about a company that isn't in your list, the app offers to add it.
+* Only the sender, subject and Gmail's one-line preview are saved. The sign-in is kept in `.env`; **Disconnect** removes it.
 
 ## Recruiter contacts and emails
 
@@ -109,11 +134,18 @@ Restart the app. Use an app password, never your normal Gmail password.
 
 | Source | What it is |
 |---|---|
-| MyCareersFuture | Singapore's government job portal (public search API). The main source of local roles. |
-| Greenhouse, Lever, Ashby, SmartRecruiters | The public job-board APIs these applicant-tracking systems provide for exactly this purpose. Checked for the companies listed in Settings plus auto-discovered ones; only their Singapore roles are kept. |
-| SimplifyJobs internship lists | Community-maintained, MIT-licensed lists of tech internships on GitHub. Mostly US, so it adds few Singapore roles, but it is used to **auto-discover** hundreds of tech companies' job boards, which often have Singapore internships. |
+| MyCareersFuture | Singapore's government job portal. The main source of local roles. |
+| INTERNSG | Singapore internship board. |
+| Careers@Gov | Public-sector roles: HTX, CSA, DSTA, the ministries and statutory boards. |
+| gradsingapore | Student and graduate job board. |
+| Job-alert emails | LinkedIn, Indeed, JobStreet, Glints and NodeFlair postings, read from the alert emails they send you (see below). |
+| Company career sites | About 120 tech employers with jobs in Singapore, such as GovTech, CSIT, Grab, Wise, NCS, OCBC, Singtel, Synapxe, ST Engineering, Razer, Intel, Stripe, Airwallex, OpenAI and Amazon. Edit the list in **Settings**. |
 
-The app deliberately does **not** scrape LinkedIn, Indeed, Glassdoor or JobStreet, because their terms forbid automated collection. Add those roles with **+ Add posting** instead. Scraping runs once a day, with small delays between requests.
+**LinkedIn, Indeed and JobStreet.** Their terms forbid automated visits, so the app never opens them. Instead, let them email you: on each site, search for your role with *Singapore* as the location, and turn on the **job alert** (daily, by email) to the Gmail you connected on the Applications page. The daily scrape reads those emails and adds the postings. Open and apply to those yourself.
+
+**Companies the app can't read.** DBS and Thales ask automated visitors to stay out. Google, Microsoft, Apple, ByteDance, TikTok, Shopee, Garena and Trip.com only work in a real browser. **Settings → Check these yourself** has links to all of them.
+
+Scraping runs once a day, with delays between requests. It doesn't use the AI. Workday career sites limit visitors, so on some days only part of them are read; the rest go first the next day.
 
 How the statuses work:
 
@@ -122,7 +154,7 @@ How the statuses work:
 
 How seasons are converted when a posting gives no dates: Summer → 1 May – 31 Aug, Fall/Autumn → 1 Sep – 31 Dec, Winter → 1 Jan – 30 Apr, Spring → 1 Jan – 31 May (of the stated year).
 
-About posting times: MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruiters publish the exact time, so you see it to the minute in SGT. The SimplifyJobs lists only publish a date; those cards say *(source gives no time)*. Every card also shows when this app first found the posting.
+About posting times: MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruiters publish the exact time, so you see it to the minute in SGT. INTERNSG, Workday, Amazon and some others only publish a date; those cards say *(source gives no time)*, and so does a MyCareersFuture posting that was re-posted. Every card also shows when this app first found the posting.
 
 ## Troubleshooting
 
@@ -133,10 +165,12 @@ About posting times: MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruite
 * **“rate limit” / “quota” from Gemini**: the free tier allows only so many requests per minute and per day. Wait a minute (or until tomorrow for the daily limit) and try again.
 * **Find contacts finds nothing**: many companies don't publish HR emails. Add `TAVILY_API_KEY` to `.env`, or use the *Search it yourself* links and add the person by hand.
 * **Send fails with “Username and Password not accepted”**: use a Gmail App Password (see above), not your normal password.
+* **Gmail says the sign-in has expired**: press **Connect Gmail** again. If it happens every week, do step 4 of the Gmail setup (*Publish app*).
+* **No Windows notifications**: press **Settings → Test notification**, and check that *Do not disturb* is off.
 * **Port 8765 is busy**: set the environment variable `IHUB_PORT=8780` before starting.
 * **The agent filled something wrong**: fix it in the browser window before you press *Submit for me*. Better profile details (and the “Other answers” box) make it smarter next time.
 * **Start over**: stop the app and delete the `data` folder (this deletes all postings, documents and saved browser logins).
-* **Run the self-tests**: `.venv\Scripts\python tests\test_core.py`.
+* **Run the self-tests**: `.venv\Scripts\python tests\test_core.py` and `.venv\Scripts\python tests\test_tracker.py`.
 
 ## Project layout
 
@@ -144,6 +178,9 @@ About posting times: MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruite
 app/
   main.py            web app, API and the daily scheduler
   scrapers/          job sources and keyword matching pipeline
+  applications.py    the application tracker
+  gmail.py           read-only Gmail: replies and job-alert emails
+  notify.py          Windows notifications
   matching.py        keyword matching, term detection, expired / timeframe logic
   documents.py       resume tailoring, cover letters, voice profile, DOCX/PDF export
   llm.py             AI wrapper (Gemini by default, Claude optional)

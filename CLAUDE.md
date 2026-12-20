@@ -1,6 +1,6 @@
 # Internship Hub
 
-A local web app for finding and applying to Singapore tech internships. It has a daily scraper, a dashboard, browser agents that fill application forms, resume and cover-letter tailoring, a recruiter contact finder and outreach email drafts. It runs only on the owner's laptop (Windows, with Anaconda installed). Nothing is hosted.
+A local web app for finding and applying to Singapore tech internships. It has a daily scraper, a dashboard, browser agents that fill application forms, an application tracker with Gmail reply alerts, resume and cover-letter tailoring, a recruiter contact finder and outreach email drafts. It runs only on the owner's laptop (Windows, with Anaconda installed). Nothing is hosted.
 
 `README.md` is the user-facing setup guide. Keep it in sync when behaviour or setup changes.
 
@@ -32,8 +32,9 @@ start_windows.bat
 :: one scrape from the command line
 .venv\Scripts\python scrape_once.py
 
-:: self-tests (must print "all tests passed")
+:: self-tests (both must print "all tests passed")
 .venv\Scripts\python tests\test_core.py
+.venv\Scripts\python tests\test_tracker.py
 ```
 
 To set up by hand, `python -m venv .venv` works with the Anaconda Python. Then run `.venv\Scripts\pip install -r requirements.txt` and `.venv\Scripts\python -m playwright install chromium`.
@@ -56,15 +57,20 @@ app/
   db.py            schema, migrations, query helpers
   settings.py      default settings/profile (keywords, timeframe, sources, sensitive categories)
   matching.py      keyword matching, Singapore location filter, internship period parsing, expired/out-of-timeframe status
-  scrapers/        sources.py (MyCareersFuture, Greenhouse, Lever, Ashby, SmartRecruiters, SimplifyJobs), companies.py seeds, pipeline in __init__.py
+  scrapers/        portals.py (MyCareersFuture, INTERNSG, Careers@Gov, gradsingapore), email_alerts.py (LinkedIn/Indeed/JobStreet alert emails),
+                   sources.py (Greenhouse, Lever, Ashby, SmartRecruiters + the SCRAPERS list), career_sites.py (Workday, SuccessFactors, Workable, Amazon),
+                   companies.py (career sites to check, links to check by hand), common.py, pipeline in __init__.py
+  applications.py  application tracker; for a linked posting the status lives in jobs.app_status (always change it with set_job_status)
+  gmail.py         read-only Gmail: OAuth sign-in, reply matching and rule-based sorting (no AI). The sign-in token is in .env
+  notify.py        Windows notifications
   documents.py     job descriptions, resume tailoring, cover letters, voice profile, DOCX/PDF export
   llm.py           provider dispatch: Gemini (default, model fallbacks) or Claude
   contacts.py      recruiter/HR contact finder
   outreach.py      email drafts, Gmail/mailto links, SMTP send
   agent/           browser.py (launch), fields.py (form extraction, sensitive-field rules), runner.py (agent queue and flow)
-templates/         Jinja pages: jobs, job, agents, contacts, emails, profile, settings, base
+templates/         Jinja pages: jobs, job, applications, agents, contacts, emails, profile, settings, base
 static/            app.js (API helpers, SGT date formatting), app.css
-tests/             test_core.py and mock_site/ (demo posting + application form)
+tests/             test_core.py, test_tracker.py (Gmail and web pages are faked) and mock_site/ (demo posting + application form)
 scripts/           Windows/macOS auto-start and scheduled-scrape helpers
 data/              runtime only (db, uploads, outputs, screenshots, browser profiles); gitignored
 .env               secrets; gitignored; template in .env.example
@@ -84,7 +90,7 @@ data/              runtime only (db, uploads, outputs, screenshots, browser prof
 4. **Gemini is the default AI.** The owner is on the free Google AI Studio tier and won't pay for the Anthropic Console.
    - Default model is `gemini-3.6-flash`, falling back to `gemini-3.8-flash`, `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` on 404/429/5xx.
    - The free tier has no Google Search grounding.
-5. **API keys and secrets live only in `.env`** (`GEMINI_API_KEY`, optional `GEMINI_MODEL`, `ANTHROPIC_API_KEY`, `AI_PROVIDER`, `TAVILY_API_KEY`, `BRAVE_API_KEY`, `SMTP_*`).
+5. **API keys and secrets live only in `.env`** (`GEMINI_API_KEY`, optional `GEMINI_MODEL`, `ANTHROPIC_API_KEY`, `AI_PROVIDER`, `TAVILY_API_KEY`, `BRAVE_API_KEY`, `SMTP_*`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`).
    - Never add a key field to the UI.
    - Never store keys in the DB.
    - Never return keys from the API.
@@ -95,6 +101,8 @@ data/              runtime only (db, uploads, outputs, screenshots, browser prof
    - search-API results (titles and snippets)
 
    For LinkedIn it gives manual search links the user opens themselves.
+
+   Postings from LinkedIn, Indeed, JobStreet, Glints and NodeFlair come only from the job-alert emails those sites send the user. The app never opens the sites (`documents.no_automation`).
 7. **Agents never fill sensitive fields.** These are address, NRIC/FIN/passport and other IDs, date of birth, demographics, bank details and salary history, and expected salary (see `sensitive_categories`).
    - The agent asks the user in the app instead.
    - Answers are kept in memory only: never written to the DB, never sent to the AI, and no screenshots are taken while they are on the page.
@@ -111,10 +119,10 @@ data/              runtime only (db, uploads, outputs, screenshots, browser prof
 ## Not yet tested (verify on the owner's laptop)
 
 The app was built in a sandbox whose network blocked these services, so they have never run for real:
-- Live responses from MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruiters. Only the SimplifyJobs feed was reached. Check **Settings → Recent scrapes** for errors after the first scrape. The MCF request body (`POST /v2/search`) is the most likely to need adjusting.
+- Workday sites other than OCBC. Workday answered "slow down" (429) during testing. All other sources were scraped for real on 20 Dec 2026.
+- Gmail: the Google sign-in, real replies, and the layout of real job-alert emails. Only tested with made-up messages (`tests/test_tracker.py`).
 - Real Gemini calls (no key in the sandbox): JSON-schema output, `thinking_level` config, and the model-fallback and error handling in `app/llm.py`.
 - Tavily/Brave web search, and fetching real company websites in `app/contacts.py`.
 - SMTP sending through Gmail with an app password (`app/outreach.py`).
-- Playwright's bundled Chromium. The sandbox used system Chrome (`channel="chrome"`), and the code falls back to chrome/msedge.
-- Windows-specific paths: `setup_windows.bat`, `start_windows.bat`, the auto-start Task Scheduler script, and the Proactor event-loop fix in `agent/browser.py`.
+- Windows scripts: `setup_windows.bat`, `start_windows.bat` and the auto-start Task Scheduler script. (The app, the agents on the demo form and the notifications do run on Windows.)
 - Agents on real ATS sites (Workday, Greenhouse, Lever, etc.). They were only exercised on `tests/mock_site`.
