@@ -67,8 +67,9 @@ def _upsert(p: Posting, matched: list[str], company_names: dict) -> bool:
 
 
 def refresh_period(uid: str) -> None:
-    j = db.query_one("SELECT id, title, description, terms FROM jobs WHERE uid=?", (uid,))
-    if not j:
+    """Work out the internship dates again from the stored text. Dates you set by hand are never touched."""
+    j = db.query_one("SELECT id, title, description, terms, period_basis FROM jobs WHERE uid=?", (uid,))
+    if not j or j["period_basis"] == "set by you":
         return
     per = internship_period(j["title"], j.get("description") or "", db.jloads(j["terms"], [])) or {}
     db.execute("UPDATE jobs SET period_start=?, period_end=?, period_estimated=?, period_basis=? WHERE id=?",

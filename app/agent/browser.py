@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from contextlib import contextmanager
 
 from playwright.sync_api import sync_playwright
@@ -40,6 +41,27 @@ def _launch_kwargs(channel: str | None) -> dict:
     elif channel:
         kw["channel"] = channel
     return kw
+
+
+def in_own_thread(fn):
+    """Run fn in a fresh thread and return its result.
+
+    Playwright's sync API allows only one session per thread, and an agent's thread already has one,
+    so anything that opens a second browser (PDF export, reading a page) must run in its own thread."""
+    box: dict = {}
+
+    def work():
+        try:
+            box["value"] = fn()
+        except BaseException as e:  # noqa: BLE001
+            box["error"] = e
+
+    t = threading.Thread(target=work, daemon=True, name="headless-browser")
+    t.start()
+    t.join()
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
 
 
 @contextmanager

@@ -77,13 +77,16 @@ def ensure_description(job: dict) -> str:
 
 def _page_text(url: str) -> str:
     """Render the page in a headless browser and read its text (handles JS-only job pages)."""
-    try:
-        from .agent.browser import launch_headless
+    from .agent.browser import in_own_thread, launch_headless
+
+    def read() -> str:
         with launch_headless() as page:
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
             page.wait_for_timeout(2500)
-            text = page.inner_text("body")
-            return re.sub(r"\n\s*\n+", "\n\n", text)[:30000]
+            return re.sub(r"\n\s*\n+", "\n\n", page.inner_text("body"))[:30000]
+
+    try:
+        return in_own_thread(read)
     except Exception:  # noqa: BLE001
         return ""
 
@@ -311,11 +314,15 @@ p{margin:3px 0}ul{margin:2px 0 4px 18px;padding:0}li{margin:1px 0}"""
 
 
 def export_pdf(doc: dict) -> Path:
-    from .agent.browser import launch_headless
+    from .agent.browser import in_own_thread, launch_headless
     path = OUTPUT_DIR / f"{_safe(doc['title'] or doc['kind'])}_{doc['id']}.pdf"
     html_doc = markdown_to_html(doc["content"], doc["kind"])
-    with launch_headless() as page:
-        page.set_content(html_doc, wait_until="load")
-        page.pdf(path=str(path), format="A4", margin={"top": "14mm", "bottom": "14mm", "left": "16mm", "right": "16mm"},
-                 print_background=True)
+
+    def render() -> None:
+        with launch_headless() as page:
+            page.set_content(html_doc, wait_until="load")
+            page.pdf(path=str(path), format="A4",
+                     margin={"top": "14mm", "bottom": "14mm", "left": "16mm", "right": "16mm"}, print_background=True)
+
+    in_own_thread(render)
     return path

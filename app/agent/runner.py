@@ -191,6 +191,10 @@ class Cancelled(Exception):
     pass
 
 
+class UserSubmitted(Exception):
+    """You pressed 'I submitted it', at whatever point the agent was waiting."""
+
+
 # ----------------------------------------------------------------- the agent
 class ApplyAgent:
     def __init__(self, run_id: int, ctx, ctrl: Control):
@@ -208,7 +212,9 @@ class ApplyAgent:
         self.done_labels: set[str] = set()
         self.left_for_user: list[str] = []
         self.shots = 0
-        self.no_shots = False  # set once sensitive answers are on the page: no screenshots of them
+        # Set as soon as anything sensitive is (or may be) in the form, and never cleared in this run: the form can
+        # stay on the same page with errors, or show your answers again on a review page.
+        self.no_shots = False
         self.files = self._prepare_files()
 
     # ---------------------------------------------------------------- helpers
@@ -246,6 +252,8 @@ class ApplyAgent:
             raise Cancelled()
         cmd = self.ctrl.command or "continue"
         self.ctrl.event.clear()
+        if cmd == "i_submitted":
+            raise UserSubmitted()
         self.status("running", "Working…")
         return cmd
 
@@ -263,7 +271,9 @@ class ApplyAgent:
                     try:
                         out[kind] = str(documents.export_pdf(d))
                     except Exception as e:  # noqa: BLE001
-                        print(f"[agent] PDF export failed: {e}")
+                        self.log(f"Could not turn your tailored {kind.replace('_', ' ')} into a PDF "
+                                 f"({str(e).splitlines()[0][:150] if str(e) else 'unknown error'})."
+                                 + (" Using your master resume instead." if kind == "resume" else ""), "warn")
                     if kind == "cover_letter":
                         out["cover_letter_text"] = d["content"]
         if not out["resume"]:
@@ -331,7 +341,6 @@ class ApplyAgent:
         except PWError:
             loc.click(timeout=10000, force=True)
         self.page.wait_for_timeout(2500)
-        self.no_shots = False  # new page, nothing sensitive on it yet
         if len(self.ctx.pages) > before:  # opened in a new tab
             self.page = self.ctx.pages[-1]
             self.log("Application opened in a new tab; following it.")
@@ -409,6 +418,10 @@ class ApplyAgent:
             f["label"] = label
             sig = f"{label}|{f.get('kind')}"
             has_value = bool(f.get("value"))
+            if F.sensitive_category(label, f, {}):  # all categories, whatever your settings say
+                f["sensitive"] = True
+                if has_value:  # e.g. an address remembered by your Workday account
+                    self.no_shots = True
             if has_value and f.get("kind") != "file":
                 continue
             if sig in self.done_labels:
@@ -533,6 +546,8 @@ class ApplyAgent:
                 (self.run_id, f["key"], f["label"][:400], f.get("tag") if f.get("tag") in ("select", "textarea") else f.get("kind"),
                  json.dumps([o["label"] for o in (f.get("options") or [])]), reason, int(sensitive), now))
         n_s = sum(1 for a in asks if a[2])
+        if n_s or any(a[0].get("sensitive") for a in asks):
+            self.no_shots = True  # from here on the answers may be on the page, typed by the agent or by you
         msg = f"Needs your input on {len(asks)} field(s)" + (f", {n_s} sensitive" if n_s else "") + "."
         self.wait("waiting_input", msg)
         for f, reason, sensitive in asks:
@@ -540,8 +555,6 @@ class ApplyAgent:
             if val is None:
                 self.left_for_user.append(f["label"][:80])
                 continue
-            if sensitive:
-                self.no_shots = True
             if self.fill_field(f, val):
                 self.log(f"Filled “{f['label'][:60]}” with your answer" + (" (sensitive, not stored)" if sensitive else ""))
             self.done_labels.add(f"{f['label']}|{f.get('kind')}")
@@ -637,10 +650,13 @@ class ApplyAgent:
             if submitted:
                 self.log("Application submitted.", "success", shot=True)
                 self.status("submitted", "Application submitted")
-                if self.job:
-                    db.execute("UPDATE jobs SET app_status='applied' WHERE id=?", (self.job["id"],))
+                self._mark_applied()
             else:
                 self.status("failed", "Stopped after too many steps")
+        except UserSubmitted:
+            self.log("You submitted the application.", "success")
+            self.status("submitted", "Application submitted by you")
+            self._mark_applied()
         except Cancelled:
             self.log("Cancelled by you.", "warn")
             self.status("cancelled", "Cancelled")
@@ -652,6 +668,10 @@ class ApplyAgent:
             self.status("failed", f"Error: {str(e)[:200]}")
         finally:
             self.ctrl.answers.clear()
+
+    def _mark_applied(self) -> None:
+        if self.job:
+            db.execute("UPDATE jobs SET app_status='applied' WHERE id=?", (self.job["id"],))
 
     def submit_phase(self, submit_btn: dict) -> bool:
         items = ""
@@ -665,14 +685,13 @@ class ApplyAgent:
             cmd = self.wait("ready_to_submit",
                             "Ready for your review. Check every answer in the agent's browser window." + items +
                             " Then press 'Submit for me', or submit it yourself and press 'I submitted it'.")
-        if cmd == "i_submitted":
-            return True
         if cmd != "submit":
             return False  # user navigated; re-scan the page
         btns = [b for b in self.buttons() if SUBMIT_RE.match(b["text"])]
         if not btns:
-            self.wait("waiting_user", "I can't find the Submit button any more. Submit in the browser, then press 'I submitted it'.")
-            return True
+            self.wait("waiting_user", "I can't find the Submit button any more. Submit in the browser, then press "
+                      "'I submitted it' (or Continue to let me re-check the page).")
+            return False
         self.click_button(btns[-1])
         self.page.wait_for_timeout(3000)
         info = self.page_info()
@@ -680,13 +699,13 @@ class ApplyAgent:
             return True
         if _has_errors(self.page):
             self.log("Submitting showed errors.", "warn", shot=True)
-            cmd = self.wait("waiting_user", "Submitting showed errors. Fix them in the browser and submit, then press "
-                            "'I submitted it' (or Continue to let me re-check the page).")
-            return cmd == "i_submitted"
+            self.wait("waiting_user", "Submitting showed errors. Fix them in the browser and submit, then press "
+                      "'I submitted it' (or Continue to let me re-check the page).")
+            return False
         self.log("Clicked Submit. I couldn't see a confirmation message, so please check the browser.", "warn", shot=True)
-        cmd = self.wait("waiting_user", "I clicked Submit but didn't see a confirmation. Check the browser, then press "
-                        "'I submitted it' if it went through, or Continue to re-check.")
-        return cmd == "i_submitted"
+        self.wait("waiting_user", "I clicked Submit but didn't see a confirmation. Check the browser, then press "
+                  "'I submitted it' if it went through, or Continue to re-check.")
+        return False
 
 
 def _detect_ats(url: str) -> str | None:
