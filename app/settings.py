@@ -77,6 +77,10 @@ DEFAULTS: dict = {
     "daily_scrape_enabled": True,
     "daily_scrape_time": "07:30",   # local time on your laptop
 
+    # ---- Replies to your applications (Gmail) -------------------------------
+    "gmail_check_minutes": 10,
+    "notify_desktop": True,         # Windows notification when a company replies
+
     # ---- AI ---------------------------------------------------------------
     "model": "claude-opus-5-5",
 

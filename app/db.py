@@ -127,6 +127,46 @@ CREATE TABLE IF NOT EXISTS emails (
     sent_at TEXT
 );
 
+-- Applications you have made. For a posting in this app (job_id set) the status lives in jobs.app_status,
+-- so the Postings page and the tracker can never disagree; `status` is used for applications added by hand.
+CREATE TABLE IF NOT EXISTS applications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER UNIQUE,
+    company TEXT NOT NULL,
+    role TEXT,
+    url TEXT,
+    status TEXT DEFAULT 'applied',
+    applied_at TEXT,                    -- ISO date (Singapore)
+    next_step TEXT,
+    next_step_date TEXT,                -- ISO date
+    notes TEXT DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS application_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL,
+    ts TEXT NOT NULL,
+    message TEXT NOT NULL
+);
+
+-- Replies found in your Gmail. Only the sender, subject and Gmail's short preview are kept, never the full email.
+CREATE TABLE IF NOT EXISTS mail_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gmail_id TEXT UNIQUE NOT NULL,
+    thread_id TEXT,
+    application_id INTEGER,             -- NULL = looks like an application you haven't added yet
+    from_name TEXT,
+    from_email TEXT,
+    subject TEXT,
+    snippet TEXT,
+    category TEXT,                      -- received / assessment / interview / offer / rejected / reply
+    received_at TEXT,
+    seen INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
 -- Questions the agent needs the user to answer. Sensitive answers are NEVER stored here:
 -- only the question. The answer is handed to the agent in memory.
 CREATE TABLE IF NOT EXISTS input_requests (

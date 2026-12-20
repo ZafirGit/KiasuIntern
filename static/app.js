@@ -89,6 +89,8 @@ async function refreshNavBadge() {
     if (b) { b.textContent = s.agents_waiting || ''; b.style.display = s.agents_waiting ? 'inline-block' : 'none'; }
     const db_ = document.getElementById('drafts-badge');
     if (db_) { db_.textContent = s.drafts || ''; db_.style.display = s.drafts ? 'inline-block' : 'none'; }
+    const rb = document.getElementById('replies-badge');
+    if (rb) { rb.textContent = s.replies || ''; rb.style.display = s.replies ? 'inline-block' : 'none'; }
     const sc = document.getElementById('scrape-indicator');
     if (sc) sc.style.display = s.scrape_running ? 'flex' : 'none';
     const ns = document.getElementById('next-scrape');

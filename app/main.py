@@ -12,11 +12,11 @@ from pathlib import Path
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import contacts, db, documents, llm, outreach, scrapers
+from . import applications, contacts, db, documents, gmail, llm, notify, outreach, scrapers
 from .agent import runner
 from .config import ROOT, SCREENSHOT_DIR, UPLOAD_DIR
 from .matching import internship_period, location_allowed, match_keywords, posting_status
@@ -40,6 +40,16 @@ def schedule_daily() -> None:
                       id="daily_scrape", misfire_grace_time=6 * 3600, coalesce=True)
 
 
+def schedule_gmail() -> None:
+    """Look for replies every few minutes while the app is running (does nothing until Gmail is connected)."""
+    try:
+        every = max(2, int(get_settings().get("gmail_check_minutes") or 10))
+    except (TypeError, ValueError):
+        every = 10
+    scheduler.add_job(gmail.check_mail, "interval", minutes=every, id="gmail", replace_existing=True,
+                      next_run_time=datetime.now() + timedelta(seconds=15), coalesce=True, max_instances=1)
+
+
 def _catch_up() -> None:
     """If the laptop was off at scrape time, scrape shortly after the app starts."""
     s = get_settings()
@@ -58,11 +68,13 @@ def _catch_up() -> None:
 async def lifespan(app: FastAPI):
     db.init_db()
     runner.recover_stale_runs()
+    applications.backfill()
     rematch()  # applies current keyword/location rules to postings stored by older versions
     for j in db.query("SELECT uid FROM jobs WHERE period_start IS NULL AND (period_basis IS NULL)"):
         scrapers.refresh_period(j["uid"])
     scheduler.start()
     schedule_daily()
+    schedule_gmail()
     _catch_up()
     yield
     scheduler.shutdown(wait=False)
@@ -74,6 +86,11 @@ app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
 # http://127.0.0.1:8765/demo/posting.html
 app.mount("/demo", StaticFiles(directory=str(ROOT / "tests" / "mock_site"), html=True), name="demo")
 templates = Jinja2Templates(directory=str(ROOT / "templates"))
+
+
+@app.exception_handler(gmail.GmailError)
+async def gmail_error(_req: Request, exc: gmail.GmailError):
+    return JSONResponse({"error": str(exc)}, status_code=400)
 
 
 @app.exception_handler(llm.LLMError)
@@ -89,7 +106,7 @@ def _page(request: Request, name: str, **ctx):
 
 @app.get("/", response_class=HTMLResponse)
 def page_jobs(request: Request):
-    return _page(request, "jobs.html", settings=get_settings())
+    return _page(request, "jobs.html", settings=get_settings(), statuses=applications.JOB_STATUSES)
 
 
 @app.get("/job/{job_id}", response_class=HTMLResponse)
@@ -97,7 +114,12 @@ def page_job(request: Request, job_id: int):
     job = db.query_one("SELECT * FROM jobs WHERE id=?", (job_id,))
     if not job:
         raise HTTPException(404)
-    return _page(request, "job.html", job_id=job_id, active="jobs")
+    return _page(request, "job.html", job_id=job_id, active="jobs", statuses=applications.JOB_STATUSES)
+
+
+@app.get("/applications", response_class=HTMLResponse)
+def page_applications(request: Request):
+    return _page(request, "applications.html", statuses=applications.TRACKED)
 
 
 @app.get("/agents", response_class=HTMLResponse)
@@ -192,7 +214,12 @@ def api_job(job_id: int):
 
 @app.post("/api/jobs/{job_id}")
 def api_job_update(job_id: int, body: dict = Body(...)):
-    allowed = {"app_status", "notes", "deadline", "period_start", "period_end"}
+    if "app_status" in body:
+        try:
+            applications.set_job_status(job_id, body["app_status"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    allowed = {"notes", "deadline", "period_start", "period_end"}
     for k, v in body.items():
         if k in allowed:
             db.execute(f"UPDATE jobs SET {k}=? WHERE id=?", (v or None, job_id))
@@ -256,7 +283,7 @@ def api_settings():
     import os
     from .config import ENV_FILE
     return {"settings": get_settings(), "defaults": DEFAULTS, "companies": get_companies(),
-            "discovered": get_discovered(), "llm_available": llm.available(), "ai": llm.describe(),
+            "discovered": get_discovered(), "gmail": gmail.status(), "llm_available": llm.available(), "ai": llm.describe(),
             "env_file": str(ENV_FILE), "env_file_exists": ENV_FILE.exists(),
             "search_provider": contacts.search_provider(), "smtp_configured": outreach.smtp_configured()}
 
@@ -265,6 +292,8 @@ def api_settings():
 def api_settings_save(body: dict = Body(...)):
     s = update_settings(body)
     schedule_daily()
+    if "gmail_check_minutes" in body:
+        schedule_gmail()
     if any(k in body for k in ("keywords", "intern_terms", "exclude_keywords", "locations")):
         rematch()
     return {"ok": True, "settings": s}
@@ -466,7 +495,114 @@ def api_status():
     drafts = db.query_one("SELECT COUNT(*) n FROM emails WHERE status='draft'")
     return {"agents_waiting": waiting["n"] if waiting else 0, "scrape_running": scrapers.state()["running"],
             "drafts": drafts["n"] if drafts else 0,
+            "replies": db.query_one("SELECT COUNT(*) n FROM mail_messages WHERE seen=0")["n"],
             "next_run": job.next_run_time.isoformat() if job and job.next_run_time else None}
+
+
+# ------------------------------------------------------------- applications
+@app.get("/api/applications")
+def api_applications():
+    inbox = db.query(
+        "SELECT m.*, a.company, a.role, COALESCE(j.app_status, a.status) AS status FROM mail_messages m "
+        "LEFT JOIN applications a ON a.id=m.application_id LEFT JOIN jobs j ON j.id=a.job_id "
+        "WHERE m.seen=0 ORDER BY m.received_at DESC LIMIT 100")
+    for m in inbox:
+        m["gmail_url"] = gmail.gmail_link(m["gmail_id"])
+    return {"applications": applications.all_applications(), "inbox": inbox, "gmail": gmail.status()}
+
+
+def _application(app_id: int) -> dict:
+    a = applications.get(app_id)
+    if not a:
+        raise HTTPException(404, "Application not found")
+    for m in a["messages"]:
+        m["gmail_url"] = gmail.gmail_link(m["gmail_id"])
+    return a
+
+
+@app.get("/api/applications/{app_id}")
+def api_application(app_id: int):
+    return _application(app_id)
+
+
+@app.post("/api/applications")
+def api_application_add(body: dict = Body(...)):
+    try:
+        app_id = applications.create(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if body.get("message_id"):  # added from an email the app found
+        db.execute("UPDATE mail_messages SET application_id=?, seen=1 WHERE id=? AND application_id IS NULL",
+                   (app_id, int(body["message_id"])))
+    gmail.link_unmatched(app_id)
+    return _application(app_id)
+
+
+@app.put("/api/applications/{app_id}")
+def api_application_save(app_id: int, body: dict = Body(...)):
+    _application(app_id)
+    try:
+        applications.update(app_id, body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _application(app_id)
+
+
+@app.delete("/api/applications/{app_id}")
+def api_application_delete(app_id: int):
+    applications.delete(app_id)
+    return {"ok": True}
+
+
+@app.post("/api/mail/{mid}/seen")
+def api_mail_seen(mid: int):
+    db.execute("UPDATE mail_messages SET seen=1 WHERE id=?", (mid,))
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------- Gmail
+@app.get("/gmail/connect")
+def gmail_connect():
+    return RedirectResponse(gmail.auth_url())
+
+
+@app.get("/gmail/callback")
+def gmail_callback(state: str = "", code: str = "", error: str = ""):
+    """Google sends you back here after you allow (or refuse) read-only access."""
+    from urllib.parse import quote
+    msg = ""
+    if error or not code:
+        msg = "Gmail was not connected: access was not allowed."
+    else:
+        try:
+            gmail.finish_sign_in(code, state)
+            scheduler.add_job(gmail.check_mail, kwargs={"full": True}, id="gmail_first", replace_existing=True)
+        except gmail.GmailError as e:
+            msg = str(e)
+    return RedirectResponse("/applications?" + (f"gmail_error={quote(msg)}" if msg else "gmail=connected"))
+
+
+@app.post("/api/gmail/check")
+def api_gmail_check():
+    if not gmail.connected():
+        raise HTTPException(400, "Connect Gmail first")
+    r = gmail.check_mail(full=True)
+    if r.get("error"):
+        raise HTTPException(400, r["error"])
+    return r
+
+
+@app.post("/api/gmail/disconnect")
+def api_gmail_disconnect():
+    gmail.disconnect()
+    return gmail.status()
+
+
+@app.post("/api/notify/test")
+def api_notify_test():
+    if not notify.toast("Internship Hub", "Notifications are working. You'll see one like this when a company replies."):
+        raise HTTPException(400, "Windows didn't accept the notification. Check Settings → System → Notifications.")
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- contacts

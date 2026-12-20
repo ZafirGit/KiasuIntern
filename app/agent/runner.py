@@ -22,7 +22,7 @@ from pathlib import Path
 from playwright.sync_api import Error as PWError
 from playwright.sync_api import sync_playwright
 
-from .. import db, documents, llm
+from .. import applications, db, documents, llm
 from ..config import BROWSER_PROFILE_DIR, SCREENSHOT_DIR, UPLOAD_DIR
 from ..settings import get_profile, get_settings
 from . import fields as F
@@ -671,7 +671,9 @@ class ApplyAgent:
 
     def _mark_applied(self) -> None:
         if self.job:
-            db.execute("UPDATE jobs SET app_status='applied' WHERE id=?", (self.job["id"],))
+            applications.set_job_status(self.job["id"], "applied", "Submitted through an agent")
+        else:
+            applications.create_from_url(self.start_url, "Submitted through an agent")
 
     def submit_phase(self, submit_btn: dict) -> bool:
         items = ""

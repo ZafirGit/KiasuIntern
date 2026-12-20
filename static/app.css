@@ -144,5 +144,18 @@ td{padding:9px 10px;border-bottom:1px solid var(--line-2);vertical-align:top}
 @keyframes spin{to{transform:rotate(360deg)}}
 dialog{border:none;border-radius:16px;padding:24px;box-shadow:var(--shadow-lg);max-width:600px;width:92%}
 dialog::backdrop{background:rgba(11,18,38,.45);backdrop-filter:blur(2px)}
-.kv{display:grid;grid-template-columns:150px 1fr;gap:8px 14px;font-size:13px}
+.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 14px;font-size:13px}
 .kv div:nth-child(odd){color:var(--muted);font-weight:600}
+
+/* ---------- applications tracker ---------- */
+.stats.app-stats{grid-template-columns:repeat(5,minmax(0,1fr))}
+.app-stats .stat{display:block;text-align:left;white-space:normal;font-weight:400;color:var(--text);overflow:hidden}
+.app-stats .stat .lbl{display:block}
+.stat.s-all::after{background:var(--accent-2)} .stat.s-wait::after{background:#94a3b8}
+.card.app{grid-template-columns:1fr auto}
+button.as-link{display:block;padding:0;border:0;background:none;text-align:left;white-space:normal}
+button.as-link:hover{background:none}
+.app-detail{grid-column:1/-1;border-top:1px solid var(--line);padding-top:16px}
+.app-detail .event{overflow-wrap:anywhere}
+@media (max-width:1000px){.stats.app-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kv .pill{white-space:normal;border-radius:10px}

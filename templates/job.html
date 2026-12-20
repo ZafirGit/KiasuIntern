@@ -49,7 +49,7 @@
 <script>
 const JOB_ID = {{ job_id }};
 let job, currentDoc;
-const APP_STATUSES = ['new', 'saved', 'applying', 'applied', 'interview', 'offer', 'rejected', 'ignored'];
+const APP_STATUSES = {{ statuses|tojson }};
 
 async function load() {
   job = await api(`/api/jobs/${JOB_ID}`);

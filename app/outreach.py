@@ -36,7 +36,7 @@ def draft_email(job: dict, contact: dict | None, instructions: str = "") -> dict
     who = "the hiring team (no name known)"
     if contact:
         who = f"{contact.get('name') or 'the hiring team'}" + (f", {contact.get('title')}" if contact.get("title") else "")
-    applied = job.get("app_status") in ("applied", "interview")
+    applied = job.get("app_status") in ("applied", "assessment", "interview")
     prompt = (f"{documents._voice_block()}\n<posting>\nCompany: {job['company']}\nRole: {job['title']}\n"
               f"{(job.get('description') or '')[:6000]}\n</posting>\n<recipient>{who}</recipient>\n"
               f"<status>{'The student has already applied.' if applied else 'The student has not applied yet / is about to.'}</status>\n"

@@ -68,6 +68,16 @@
     </div>
 
     <div class="panel">
+      <h2>Replies to your applications</h2>
+      <div class="row">
+        <label class="chk">Check Gmail every <input type="number" id="gmail_check_minutes" min="2" style="width:70px"> minutes</label>
+        <label class="chk"><input type="checkbox" id="notify_desktop"> Show a Windows notification</label>
+        <button class="sm" onclick="testNotify(this)">Test notification</button>
+      </div>
+      <p class="muted small" style="margin-bottom:0">Connect or disconnect Gmail on the <a href="/applications">Applications</a> page.</p>
+    </div>
+
+    <div class="panel">
       <h2>Agents</h2>
       <label class="chk"><input type="checkbox" id="auto_submit"> Auto-submit when nothing is left for me to check (off = always stop for my review)</label><br>
       <label class="chk"><input type="checkbox" id="use_ai_for_unknown_fields"> Use the AI for questions my profile doesn't cover</label><br>
@@ -97,8 +107,8 @@ const SENS_INFO = {
   work_authorization: 'Visa, citizenship and work authorisation questions',
 };
 const LIST_KEYS = ['keywords', 'intern_terms', 'exclude_keywords', 'locations'];
-const SCALAR = ['posted_within_days', 'start_window_from', 'start_window_to', 'daily_scrape_time', 'model', 'browser_channel', 'max_discovered_per_ats'];
-const BOOLS = ['daily_scrape_enabled', 'auto_discover_companies', 'auto_submit', 'use_ai_for_unknown_fields', 'headless'];
+const SCALAR = ['posted_within_days', 'start_window_from', 'start_window_to', 'daily_scrape_time', 'model', 'browser_channel', 'max_discovered_per_ats', 'gmail_check_minutes'];
+const BOOLS = ['daily_scrape_enabled', 'auto_discover_companies', 'notify_desktop', 'auto_submit', 'use_ai_for_unknown_fields', 'headless'];
 
 async function load() {
   const r = await api('/api/settings');
@@ -123,6 +133,7 @@ async function load() {
       : warn(r.env_file_exists ? 'GEMINI_API_KEY is empty in .env' : 'No .env file yet: copy .env.example to .env')}</div>
     <div>Recruiter web search</div><div>${r.search_provider ? ok(r.search_provider === 'tavily' ? 'Tavily' : 'Brave') : warn('Off (optional: TAVILY_API_KEY)')}</div>
     <div>Send email from app</div><div>${r.smtp_configured ? ok('SMTP ready') : warn('Off (optional: SMTP_USER / SMTP_PASSWORD). You can still open drafts in Gmail.')}</div>
+    <div>Gmail replies</div><div>${r.gmail.connected ? ok('Connected') : warn(r.gmail.configured ? 'Ready to connect on the Applications page' : 'Off (optional: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)')}</div>
   </div>`;
   const st = await api('/api/scrape');
   document.getElementById('next-run').textContent = st.next_run ? 'Next run: ' + fmtTime(st.next_run) : '';
@@ -138,12 +149,15 @@ async function save(btn) {
   SCALAR.forEach(k => body[k] = document.getElementById(k).value);
   body.posted_within_days = parseInt(body.posted_within_days || '0');
   body.max_discovered_per_ats = parseInt(body.max_discovered_per_ats || '150');
+  body.gmail_check_minutes = Math.max(2, parseInt(body.gmail_check_minutes || '10'));
   BOOLS.forEach(k => body[k] = document.getElementById(k).checked);
   body.sources = {}; document.querySelectorAll('[data-src]').forEach(el => body.sources[el.dataset.src] = el.checked);
   body.sensitive_categories = {}; document.querySelectorAll('[data-sens]').forEach(el => body.sensitive_categories[el.dataset.sens] = el.checked);
   body.sensitive_categories.credentials = true;
   await busy(btn, async () => { await api('/api/settings', { method: 'POST', body }); toast('Settings saved'); load(); });
 }
+
+async function testNotify(btn) { await busy(btn, async () => { await api('/api/notify/test', { method: 'POST' }); toast('Sent. Look at the corner of your screen.'); }); }
 
 async function saveCompanies(btn) {
   const body = {}; document.querySelectorAll('[data-ats]').forEach(el => body[el.dataset.ats] = lines(el.value));

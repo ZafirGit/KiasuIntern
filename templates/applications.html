@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+{% block title %}Applications · Internship Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="grow"><h1>My applications</h1>
+    <div class="sub">Everything you have applied for, and what the companies said back</div></div>
+  <button class="primary" onclick="openAdd()">+ Add application</button>
+</div>
+
+<div class="stats app-stats" id="stats"></div>
+
+<div class="panel" id="gmail"></div>
+
+<div class="panel" id="inbox-panel" style="display:none">
+  <h2>New replies</h2>
+  <div id="inbox"></div>
+</div>
+
+<div class="toolbar">
+  <div class="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input type="search" id="q" placeholder="Search company or role" oninput="render()">
+  </div>
+  <select id="f-sort" onchange="render()" aria-label="Sort"><option value="applied">Newest applied</option><option value="waiting">Waiting longest</option>
+    <option value="reply">Latest reply</option><option value="next">Next step soonest</option><option value="company">Company A–Z</option></select>
+</div>
+<div id="count" class="muted small" style="margin:0 0 8px 4px"></div>
+<div class="cards" id="cards"><div class="panel empty">Loading…</div></div>
+
+<dialog id="add-dlg">
+  <h2>Add an application</h2>
+  <p class="muted small" style="margin-top:-4px">For roles you applied to outside this app.</p>
+  <div class="grid2">
+    <label class="f">Company<input type="text" id="a-company"></label>
+    <label class="f">Role<input type="text" id="a-role"></label>
+    <label class="f">Applied on<input type="date" id="a-applied_at"></label>
+    <label class="f">Status<select id="a-status">{% for s in statuses %}<option value="{{ s }}">{{ s|capitalize }}</option>{% endfor %}</select></label>
+  </div>
+  <label class="f" style="margin-top:12px">Link (optional)<input type="url" id="a-url" placeholder="https://"></label>
+  <label class="f" style="margin-top:12px">Notes (optional)<textarea id="a-notes"></textarea></label>
+  <div class="row" style="margin-top:14px;justify-content:flex-end">
+    <button onclick="document.getElementById('add-dlg').close()">Cancel</button>
+    <button class="primary" onclick="addApplication(this)">Add application</button>
+  </div>
+</dialog>
+
+<script>
+const STATUSES = {{ statuses|tojson }};
+const ST = { applied: ['kw', 'Applied'], assessment: ['warn', 'Assessment'], interview: ['warn', 'Interview'], offer: ['ok', 'Offer'],
+             rejected: ['bad', 'Rejected'], withdrawn: ['est', 'Withdrawn'] };
+const MAIL = { received: 'Application received', assessment: 'Looks like an assessment', interview: 'Looks like an interview invite',
+               offer: 'Looks like an offer', rejected: 'Looks like a rejection', reply: 'Reply' };
+let apps = [], inbox = [], gm = {}, filter = '', open_ = parseInt(location.hash.slice(1)) || null, lastSig = '', fromMessage = null;
+const sgToday = () => new Date().toLocaleDateString('en-CA', SG);
+const daysSince = d => Math.round((toDate(sgToday()) - toDate(d)) / 86400000);
+
+async function load(force) {
+  const d = await api('/api/applications');
+  const sig = JSON.stringify(d);
+  if (!force && sig === lastSig) return;
+  // Don't redraw while you are typing in an open application.
+  if (!force && document.activeElement && document.activeElement.closest('.app-detail')) return;
+  lastSig = sig;
+  apps = d.applications; inbox = d.inbox; gm = d.gmail;
+  renderStats(); renderGmail(); renderInbox(); await render();
+}
+
+function renderStats() {
+  const n = f => apps.filter(f).length;
+  const tiles = [['', 'All applications', apps.length, 's-all'], ['applied', 'Waiting to hear back', n(a => a.status === 'applied'), 's-wait'],
+    ['progress', 'In progress', n(a => ['assessment', 'interview'].includes(a.status)), 's-oot'],
+    ['offer', 'Offers', n(a => a.status === 'offer'), 's-active'], ['closed', 'Rejected or withdrawn', n(a => ['rejected', 'withdrawn'].includes(a.status)), 's-exp']];
+  document.getElementById('stats').innerHTML = tiles.map(([k, l, v, c]) =>
+    `<button class="stat ${c} ${filter === k && k ? 'on' : ''}" aria-pressed="${filter === k}" onclick="setFilter('${k}')"><span class="lbl">${l}</span><b>${v}</b></button>`).join('');
+}
+function setFilter(k) { filter = filter === k ? '' : k; renderStats(); render(); }
+
+function renderGmail() {
+  const el = document.getElementById('gmail');
+  if (gm.connected) {
+    el.innerHTML = `<div class="row"><div class="grow"><b>Watching ${esc(gm.email || 'your Gmail')} for replies</b>
+        <div class="muted small">${gm.last_check ? `Last checked ${ago(gm.last_check)}, every ${gm.every_minutes} minutes while the app is running` : 'First check is running…'}</div></div>
+      <button class="sm" onclick="checkNow(this)">Check now</button><button class="sm danger" onclick="disconnect(this)">Disconnect</button></div>
+      ${gm.error ? `<div class="callout" style="margin:12px 0 0">${esc(gm.error)} ${/sign|Connect/.test(gm.error) ? '<a href="/gmail/connect">Connect Gmail</a>' : ''}</div>` : ''}`;
+  } else {
+    el.innerHTML = `<div class="row"><div class="grow"><b>Get told when a company replies</b>
+        <div class="muted small">Connect Gmail with read-only access. The app looks for emails from companies you applied to and shows a Windows
+          notification. It can't send or delete anything, and emails are never sent to the AI.</div></div>
+      ${gm.configured ? '<a class="btn primary" href="/gmail/connect">Connect Gmail</a>' : ''}</div>
+      ${gm.configured ? '' : `<details style="margin-top:12px"><summary class="small" style="cursor:pointer;font-weight:600">One-time setup (about 10 minutes, free)</summary>
+        <ol class="small" style="line-height:1.8;margin:8px 0 0;padding-left:20px">
+          <li>Open <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud ↗</a>, sign in with the Gmail you apply with, and create a project called “Internship Hub”.</li>
+          <li>Turn on the <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener">Gmail API ↗</a> for it.</li>
+          <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform ↗</a>, press <b>Get started</b>, and choose <b>External</b>.</li>
+          <li>Under <b>Audience</b>, press <b>Publish app</b>. If you leave it in testing, Google signs you out every 7 days.</li>
+          <li>Under <b>Clients</b>, create a client of type <b>Desktop app</b>. Copy its client ID and secret.</li>
+          <li>Open <code>.env</code> in Notepad and add <code>GOOGLE_CLIENT_ID=…</code> and <code>GOOGLE_CLIENT_SECRET=…</code> on their own lines. Save, then restart the app.</li>
+          <li>Come back here and press <b>Connect Gmail</b>. Google warns that it has not verified the app, because it is your own: choose <b>Advanced</b>, then <b>Go to Internship Hub</b>.</li>
+        </ol></details>`}`;
+  }
+}
+
+function renderInbox() {
+  document.getElementById('inbox-panel').style.display = inbox.length ? '' : 'none';
+  document.getElementById('inbox').innerHTML = inbox.map(m => `<div class="req">
+      <div class="row"><div class="grow"><b>${esc(m.company || m.from_name || m.from_email)}</b> <span class="muted">${esc(m.role || '')}</span></div>
+        <span class="pill ${m.application_id ? 'kw' : 'est'}">${m.application_id ? MAIL[m.category] : 'Not in your list yet'}</span><span class="muted small">${fmtTime(m.received_at)}</span></div>
+      <div style="margin-top:6px;font-weight:600">${esc(m.subject)}</div>
+      <div class="muted small">${esc(m.snippet)}</div>
+      <div class="row" style="margin-top:10px;gap:6px">
+        ${m.application_id && ST[m.category] && m.category !== m.status ? `<button class="sm primary" onclick="accept(${m.id}, this)">Set status to ${ST[m.category][1]}</button>` : ''}
+        ${m.application_id ? '' : `<button class="sm primary" onclick="openAdd(${m.id})">Add to my applications</button>`}
+        <a class="btn sm" href="${esc(m.gmail_url)}" target="_blank" rel="noopener">Open in Gmail ↗</a>
+        <button class="sm" onclick="seen(${m.id}, this)">Dismiss</button>
+      </div></div>`).join('');
+}
+
+function visible() {
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const inFilter = { '': () => true, applied: a => a.status === 'applied', progress: a => ['assessment', 'interview'].includes(a.status),
+                     offer: a => a.status === 'offer', closed: a => ['rejected', 'withdrawn'].includes(a.status) }[filter];
+  const list = apps.filter(a => inFilter(a) && (!q || `${a.company} ${a.role || ''}`.toLowerCase().includes(q)));
+  const by = { applied: null, waiting: a => (a.status === 'applied' ? '0' : '1') + (a.applied_at || '9999'), next: a => a.next_step_date || '9999',
+               company: a => a.company.toLowerCase(), reply: null }[document.getElementById('f-sort').value];
+  if (by) list.sort((x, y) => by(x) < by(y) ? -1 : by(x) > by(y) ? 1 : 0);
+  else if (document.getElementById('f-sort').value === 'reply') list.sort((x, y) => (y.last_reply_at || '').localeCompare(x.last_reply_at || ''));
+  return list;
+}
+
+function waitText(a) {
+  if (!a.applied_at) return 'Applied date not set';
+  const n = daysSince(a.applied_at);
+  return `Applied ${fmtDate(a.applied_at)}` + (a.status === 'applied' && !a.last_reply_at && n > 0 ? ` · waiting ${n} day${n === 1 ? '' : 's'}` : '');
+}
+
+async function render() {
+  const list = visible();
+  document.getElementById('count').textContent = apps.length ? `${list.length} application${list.length === 1 ? '' : 's'}` : '';
+  const detail = open_ && list.some(a => a.id === open_) ? await api('/api/applications/' + open_) : null;
+  document.getElementById('cards').innerHTML = list.length ? list.map(a => {
+    const overdue = a.next_step_date && a.next_step_date < sgToday();
+    return `<div class="card app" id="app-${a.id}">
+      <div class="grow" style="min-width:0">
+        <div class="company">${esc(a.company)}</div>
+        <button class="title as-link" aria-expanded="${open_ === a.id}" onclick="toggle(${a.id})">${esc(a.role || 'Role not set')}</button>
+        <div class="meta"><span class="mi">${waitText(a)}</span>
+          ${a.last_reply_at ? `<span class="mi">Last email ${fmtDate(a.last_reply_at)}</span>` : ''}
+          ${a.next_step || a.next_step_date ? `<span class="mi" style="${overdue ? 'color:var(--bad)' : ''}"><b>Next: ${esc(a.next_step || 'follow up')}</b>${a.next_step_date ? ` ${fmtDate(a.next_step_date)}` : ''}</span>` : ''}</div>
+      </div>
+      <div class="side-actions"><span class="pill ${ST[a.status][0]}">${ST[a.status][1]}</span>
+        <select aria-label="Status" onchange="setStatus(${a.id}, this.value)">${STATUSES.map(s => `<option value="${s}" ${s === a.status ? 'selected' : ''}>${ST[s][1]}</option>`).join('')}</select></div>
+      ${detail && detail.id === a.id ? detailHtml(detail) : ''}</div>`;
+  }).join('') : `<div class="panel empty">${apps.length ? 'No applications match.' : 'Nothing here yet. Mark a posting as <b>applied</b>, let an agent submit one, or press <b>Add application</b>.'}</div>`;
+}
+
+function detailHtml(a) {
+  const log = [...a.events.map(e => ({ ts: e.ts, html: esc(e.message) })), ...a.messages.map(m => ({ ts: m.received_at,
+    html: `✉️ <a href="${esc(m.gmail_url)}" target="_blank" rel="noopener">${esc(m.subject || '(no subject)')}</a> <span class="pill est">${MAIL[m.category]}</span>
+      <div class="muted small">${esc(m.from_name || m.from_email)}: ${esc(m.snippet)}</div>` }))].sort((x, y) => y.ts.localeCompare(x.ts));
+  const f = (k, l, t = 'text') => `<label class="f">${l}<input type="${t}" data-f="${k}" value="${esc(a[k] || '')}"></label>`;
+  return `<div class="app-detail">
+    <div class="grid2"><div>
+      <div class="grid2" style="gap:10px">${f('company', 'Company')}${f('role', 'Role')}${f('applied_at', 'Applied on', 'date')}${f('url', 'Link', 'url')}${f('next_step', 'Next step')}${f('next_step_date', 'Next step date', 'date')}</div>
+      <label class="f" style="margin-top:10px">Notes<textarea data-f="notes" placeholder="Interviewer names, what to prepare…">${esc(a.notes || '')}</textarea></label>
+      <div class="row" style="margin-top:10px"><button class="sm primary" onclick="saveDetail(${a.id}, this)">Save changes</button>
+        ${a.job_id ? `<a class="btn sm" href="/job/${a.job_id}">Open posting</a>` : ''}${/^https?:/i.test(a.url || '') ? `<a class="btn sm" href="${esc(a.url)}" target="_blank" rel="noopener">Company page ↗</a>` : ''}
+        <span class="grow"></span><button class="sm danger" onclick="removeApp(${a.id})">Remove</button></div>
+    </div><div><h3 style="margin-top:0">History</h3>
+      ${log.map(e => `<div class="event"><div class="ts" style="min-width:130px">${fmtTime(e.ts)}</div><div style="min-width:0">${e.html}</div></div>`).join('') || '<div class="muted small">Nothing yet.</div>'}
+    </div></div></div>`;
+}
+
+function toggle(id) { open_ = open_ === id ? null : id; history.replaceState(null, '', open_ ? '#' + id : location.pathname); render(); }
+async function put(id, body) { await api('/api/applications/' + id, { method: 'PUT', body }); await load(true); }
+async function setStatus(id, status) { try { await put(id, { status }); toast('Saved'); } catch (e) { toast(e.message, true); } }
+async function saveDetail(id, btn) {
+  const body = {}; document.querySelectorAll(`#app-${id} [data-f]`).forEach(el => body[el.dataset.f] = el.value);
+  await busy(btn, async () => { await put(id, body); toast('Saved'); });
+}
+async function removeApp(id) {
+  if (!confirm('Remove this application and its history from the tracker?')) return;
+  await api('/api/applications/' + id, { method: 'DELETE' }); open_ = null; load(true);
+}
+
+function openAdd(mid) {
+  const m = inbox.find(x => x.id === mid);
+  fromMessage = m ? m.id : null;
+  ['company', 'role', 'url', 'notes'].forEach(k => document.getElementById('a-' + k).value = '');
+  document.getElementById('a-status').value = 'applied';
+  document.getElementById('a-company').value = m ? (m.from_name || '').replace(/\b(careers?|recruit\w*|talent( acquisition)?|hiring|hr|team|no-?reply)\b/gi, '').replace(/\s+/g, ' ').trim() : '';
+  document.getElementById('a-applied_at').value = m ? toDate(m.received_at).toLocaleDateString('en-CA', SG) : sgToday();
+  document.getElementById('add-dlg').showModal();
+}
+async function addApplication(btn) {
+  await busy(btn, async () => {
+    const body = { message_id: fromMessage };
+    ['company', 'role', 'url', 'notes', 'status', 'applied_at'].forEach(k => body[k] = document.getElementById('a-' + k).value);
+    await api('/api/applications', { method: 'POST', body });
+    document.getElementById('add-dlg').close(); toast('Application added'); load(true);
+  });
+}
+async function accept(mid, btn) {
+  const m = inbox.find(x => x.id === mid);
+  await busy(btn, async () => {
+    await api('/api/applications/' + m.application_id, { method: 'PUT', body: { status: m.category } });
+    await api(`/api/mail/${mid}/seen`, { method: 'POST' }); toast('Status updated'); await load(true); refreshNavBadge();
+  });
+}
+async function seen(mid, btn) { await busy(btn, async () => { await api(`/api/mail/${mid}/seen`, { method: 'POST' }); await load(true); refreshNavBadge(); }); }
+async function checkNow(btn) {
+  await busy(btn, async () => { const r = await api('/api/gmail/check', { method: 'POST' });
+    toast(r.busy ? 'A check is already running' : r.new ? `${r.new} new email${r.new === 1 ? '' : 's'}` : 'No new replies'); await load(true); });
+}
+async function disconnect(btn) {
+  if (!confirm('Stop watching Gmail? Your applications and their history stay.')) return;
+  await busy(btn, async () => { await api('/api/gmail/disconnect', { method: 'POST' }); await load(true); });
+}
+
+const params = new URLSearchParams(location.search);
+if (params.get('gmail_error')) toast(params.get('gmail_error'), true);
+if (params.get('gmail')) toast('Gmail connected. Looking for replies from the last 30 days…');
+if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+window.addEventListener('hashchange', () => { open_ = parseInt(location.hash.slice(1)) || null; render(); });
+load(true).then(() => { const el = open_ && document.getElementById('app-' + open_); if (el) el.scrollIntoView({ block: 'center' }); });
+setInterval(() => load().catch(() => {}), 10000);
+</script>
+{% endblock %}
