@@ -24,4 +24,4 @@ for d in (DATA_DIR, UPLOAD_DIR, OUTPUT_DIR, SCREENSHOT_DIR, BROWSER_PROFILE_DIR)
 HOST = os.environ.get("IHUB_HOST", "127.0.0.1")
 PORT = int(os.environ.get("IHUB_PORT", "8765"))
 
-USER_AGENT = "InternshipHub/1.0 (personal job-search tool; low-volume)"
+USER_AGENT = "KiasuIntern/1.0 (personal job-search tool; low-volume)"

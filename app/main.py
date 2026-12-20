@@ -81,7 +81,7 @@ async def lifespan(app: FastAPI):
     scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="Internship Hub", lifespan=lifespan)
+app = FastAPI(title="KiasuIntern", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
 # A fake job posting + application form to try the agent safely: send an agent to
 # http://127.0.0.1:8765/demo/posting.html
@@ -606,7 +606,7 @@ def api_gmail_disconnect():
 
 @app.post("/api/notify/test")
 def api_notify_test():
-    if not notify.toast("Internship Hub", "Notifications are working. You'll see one like this when a company replies."):
+    if not notify.toast("KiasuIntern", "Notifications are working. You'll see one like this when a company replies."):
         raise HTTPException(400, "Windows didn't accept the notification. Check Settings → System → Notifications.")
     return {"ok": True}
 

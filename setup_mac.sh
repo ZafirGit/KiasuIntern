@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-time setup for Internship Hub on macOS.  Run:  bash setup_mac.sh
+# One-time setup for KiasuIntern on macOS.  Run:  bash setup_mac.sh
 set -e
 cd "$(dirname "$0")"
 if ! command -v python3 >/dev/null; then

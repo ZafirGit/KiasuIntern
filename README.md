@@ -1,4 +1,4 @@
-# Internship Hub
+# KiasuIntern
 
 An all-in-one internship application platform for **Singapore** that runs on your own laptop.
 
@@ -25,7 +25,7 @@ You need about 15 minutes and an internet connection.
 1. **Install Python 3.11 or newer** (skip if you already have it).
    Download it from <https://www.python.org/downloads/>. In the installer, **tick “Add python.exe to PATH”**, then click *Install Now*.
    *(You have Anaconda: that works too. Open the “Anaconda Prompt” instead of a normal Command Prompt in the steps below.)*
-2. **Unzip** `internship-hub.zip` somewhere easy, for example `Documents\internship-hub`.
+2. **Get the code**: on the GitHub page press *Code → Download ZIP* and unzip it somewhere easy, for example `Documents\KiasuIntern` (or use `git clone`).
 3. **Double-click `setup_windows.bat`** in that folder. It creates a private Python environment, installs the packages and downloads the browser the agents use. Wait until it says *Setup finished* (3–10 minutes).
    If Windows shows “Windows protected your PC”, click *More info* → *Run anyway* (it's a plain text script; you can open it in Notepad to check).
    If double-clicking doesn't work, open Command Prompt, `cd` into the folder and run `setup_windows.bat`.
@@ -41,7 +41,7 @@ You need about 15 minutes and an internet connection.
    * *Optional extras in the same file*: `TAVILY_API_KEY` (free, lets the contact finder search the web) and `SMTP_USER` / `SMTP_PASSWORD` (lets you send approved emails from the app). See *Recruiter contacts and emails* below.
 6. Do the **first-run checklist** below.
 7. *(Recommended)* **Start automatically at login** so the morning scrape always happens: double-click `scripts\autostart_windows.bat`. After that the app runs in the background and you just open <http://127.0.0.1:8765> in your browser.
-   To undo: open Command Prompt and run `schtasks /Delete /TN "Internship Hub" /F`.
+   To undo: open Command Prompt and run `schtasks /Delete /TN "KiasuIntern" /F`.
 
 ## Setup on macOS
 
@@ -89,7 +89,7 @@ The **Applications** page lists everything you have applied for. An application 
 
 **Optional: reply alerts with Gmail.** You set this up once, for free:
 
-1. Open [Google Cloud](https://console.cloud.google.com/projectcreate), sign in with the Gmail you apply with, and create a project called “Internship Hub”.
+1. Open [Google Cloud](https://console.cloud.google.com/projectcreate), sign in with the Gmail you apply with, and create a project called “KiasuIntern”.
 2. Turn on the [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) for it.
 3. Open [Google Auth Platform](https://console.cloud.google.com/auth/overview), press **Get started**, and choose **External**.
 4. Under **Audience**, press **Publish app**. If it stays in *Testing*, Google signs you out every 7 days.
@@ -98,7 +98,7 @@ The **Applications** page lists everything you have applied for. An application 
    GOOGLE_CLIENT_ID=...
    GOOGLE_CLIENT_SECRET=...
    ```
-6. Restart the app, open **Applications** and press **Connect Gmail**. Google warns that it hasn't verified the app; that is because it is your own private app. Choose *Advanced* → *Go to Internship Hub*, and allow it to read your email.
+6. Restart the app, open **Applications** and press **Connect Gmail**. Google warns that it hasn't verified the app; that is because it is your own private app. Choose *Advanced* → *Go to KiasuIntern*, and allow it to read your email.
 
 How it works:
 * While the app is running it checks every 10 minutes (change it in **Settings**) for emails from companies in your list. It can't send, change or delete email.

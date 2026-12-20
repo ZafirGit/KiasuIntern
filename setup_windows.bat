@@ -1,7 +1,7 @@
 @echo off
-REM One-time setup for Internship Hub on Windows. Double-click this file.
+REM One-time setup for KiasuIntern on Windows. Double-click this file.
 cd /d "%~dp0"
-echo === Internship Hub setup ===
+echo === KiasuIntern setup ===
 set PY=
 where py >nul 2>nul && set PY=py -3
 if "%PY%"=="" (where python >nul 2>nul && set PY=python)
@@ -23,5 +23,5 @@ if not exist .env (
   notepad .env
 )
 echo.
-echo Setup finished. Double-click start_windows.bat to open Internship Hub.
+echo Setup finished. Double-click start_windows.bat to open KiasuIntern.
 pause

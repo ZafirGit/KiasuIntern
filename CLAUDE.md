@@ -1,4 +1,4 @@
-# Internship Hub
+# KiasuIntern
 
 A local web app for finding and applying to Singapore tech internships. It has a daily scraper, a dashboard, browser agents that fill application forms, an application tracker with Gmail reply alerts, resume and cover-letter tailoring, a recruiter contact finder and outreach email drafts. It runs only on the owner's laptop (Windows, with Anaconda installed). Nothing is hosted.
 
@@ -46,7 +46,7 @@ Environment overrides:
 
 To check the agents safely, send one to the demo form `http://127.0.0.1:8765/demo/posting.html` (served from `tests/mock_site/`). Never test against a real company's application.
 
-Windows auto-start: `scripts\autostart_windows.bat` creates a Task Scheduler entry ("Internship Hub") that runs `pythonw run.py --no-browser` at logon. The log goes to `data\server.log`. The `.bat` files must keep CRLF line endings.
+Windows auto-start: `scripts\autostart_windows.bat` creates a Task Scheduler entry ("KiasuIntern") that runs `pythonw run.py --no-browser` at logon. The log goes to `data\server.log`. The `.bat` files must keep CRLF line endings.
 
 ## Layout
 
