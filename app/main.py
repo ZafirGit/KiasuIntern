@@ -1,0 +1,604 @@
+"""FastAPI app: web UI + JSON API + daily scheduler."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from . import contacts, db, documents, llm, outreach, scrapers
+from .agent import runner
+from .config import ROOT, SCREENSHOT_DIR, UPLOAD_DIR
+from .matching import internship_period, location_allowed, match_keywords, posting_status
+from .settings import (DEFAULTS, get_companies, get_discovered, get_profile, get_settings, set_companies,
+                       update_profile, update_settings)
+
+scheduler = BackgroundScheduler()
+
+
+def schedule_daily() -> None:
+    s = get_settings()
+    if scheduler.get_job("daily_scrape"):
+        scheduler.remove_job("daily_scrape")
+    if not s.get("daily_scrape_enabled"):
+        return
+    try:
+        hh, mm = [int(x) for x in str(s.get("daily_scrape_time", "07:30")).split(":")[:2]]
+    except ValueError:
+        hh, mm = 7, 30
+    scheduler.add_job(lambda: scrapers.run_scrape("daily"), CronTrigger(hour=hh, minute=mm),
+                      id="daily_scrape", misfire_grace_time=6 * 3600, coalesce=True)
+
+
+def _catch_up() -> None:
+    """If the laptop was off at scrape time, scrape shortly after the app starts."""
+    s = get_settings()
+    if not s.get("daily_scrape_enabled"):
+        return
+    last = db.query_one("SELECT started_at FROM scrape_runs WHERE status='ok' ORDER BY id DESC LIMIT 1")
+    if last:
+        t = datetime.fromisoformat(last["started_at"])
+        if datetime.now(timezone.utc) - t < timedelta(hours=20):
+            return
+    scheduler.add_job(lambda: scrapers.run_scrape("catch-up"), "date",
+                      run_date=datetime.now() + timedelta(seconds=20), id="catch_up", replace_existing=True)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init_db()
+    runner.recover_stale_runs()
+    rematch()  # applies current keyword/location rules to postings stored by older versions
+    for j in db.query("SELECT uid FROM jobs WHERE period_start IS NULL AND (period_basis IS NULL)"):
+        scrapers.refresh_period(j["uid"])
+    scheduler.start()
+    schedule_daily()
+    _catch_up()
+    yield
+    scheduler.shutdown(wait=False)
+
+
+app = FastAPI(title="Internship Hub", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
+# A fake job posting + application form to try the agent safely: send an agent to
+# http://127.0.0.1:8765/demo/posting.html
+app.mount("/demo", StaticFiles(directory=str(ROOT / "tests" / "mock_site"), html=True), name="demo")
+templates = Jinja2Templates(directory=str(ROOT / "templates"))
+
+
+@app.exception_handler(llm.LLMError)
+async def llm_error(_req: Request, exc: llm.LLMError):
+    return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+# ------------------------------------------------------------------- pages
+def _page(request: Request, name: str, **ctx):
+    ctx.setdefault("active", name.split(".")[0])
+    return templates.TemplateResponse(request, name, ctx)
+
+
+@app.get("/", response_class=HTMLResponse)
+def page_jobs(request: Request):
+    return _page(request, "jobs.html", settings=get_settings())
+
+
+@app.get("/job/{job_id}", response_class=HTMLResponse)
+def page_job(request: Request, job_id: int):
+    job = db.query_one("SELECT * FROM jobs WHERE id=?", (job_id,))
+    if not job:
+        raise HTTPException(404)
+    return _page(request, "job.html", job_id=job_id, active="jobs")
+
+
+@app.get("/agents", response_class=HTMLResponse)
+def page_agents(request: Request):
+    return _page(request, "agents.html")
+
+
+@app.get("/profile", response_class=HTMLResponse)
+def page_profile(request: Request):
+    return _page(request, "profile.html")
+
+
+@app.get("/contacts", response_class=HTMLResponse)
+def page_contacts(request: Request):
+    return _page(request, "contacts.html")
+
+
+@app.get("/emails", response_class=HTMLResponse)
+def page_emails(request: Request):
+    return _page(request, "emails.html")
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def page_settings(request: Request):
+    return _page(request, "settings.html")
+
+
+@app.get("/screenshots/{name}")
+def screenshot(name: str):
+    p = SCREENSHOT_DIR / Path(name).name
+    if not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p)
+
+
+# -------------------------------------------------------------------- jobs
+def _decorate(job: dict, s: dict) -> dict:
+    job["terms_list"] = db.jloads(job.get("terms"), [])
+    job["matched"] = db.jloads(job.get("matched_keywords"), [])
+    st, reasons = posting_status(job, s)
+    job["status"], job["status_reasons"] = st, reasons
+    job.pop("description", None)
+    return job
+
+
+@app.get("/api/jobs")
+def api_jobs(q: str = "", show_expired: bool = True, show_oot: bool = True,
+             app_status: str = "", source: str = "", sort: str = "posted", limit: int = 3000):
+    s = get_settings()
+    sql = "SELECT * FROM jobs WHERE matched_keywords IS NOT NULL AND matched_keywords <> '[]'"
+    params: list = []
+    if q:
+        sql += " AND (title LIKE ? OR company LIKE ? OR location LIKE ?)"
+        params += [f"%{q}%"] * 3
+    if app_status:
+        sql += " AND app_status = ?"
+        params.append(app_status)
+    else:
+        sql += " AND app_status <> 'ignored'"
+    if source:
+        sql += " AND source = ?"
+        params.append(source)
+    order = {"posted": "COALESCE(posted_at, first_seen) DESC", "company": "company COLLATE NOCASE, title",
+             "start": "period_start IS NULL, period_start, COALESCE(posted_at, first_seen) DESC",
+             "seen": "first_seen DESC"}.get(sort, "COALESCE(posted_at, first_seen) DESC")
+    sql += f" ORDER BY {order} LIMIT ?"
+    params.append(limit)
+    rows = [_decorate(r, s) for r in db.query(sql, params)]
+    counts = {"active": 0, "out_of_timeframe": 0, "expired": 0}
+    for r in rows:
+        counts[r["status"]] += 1
+    if not show_expired:
+        rows = [r for r in rows if r["status"] != "expired"]
+    if not show_oot:
+        rows = [r for r in rows if r["status"] != "out_of_timeframe"]
+    last = db.query_one("SELECT * FROM scrape_runs ORDER BY id DESC LIMIT 1")
+    return {"jobs": rows, "counts": counts, "last_scrape": last}
+
+
+@app.get("/api/jobs/{job_id}")
+def api_job(job_id: int):
+    job = db.query_one("SELECT * FROM jobs WHERE id=?", (job_id,))
+    if not job:
+        raise HTTPException(404)
+    desc = job.get("description")
+    job = _decorate(job, get_settings())
+    job["description"] = desc
+    job["documents"] = db.query("SELECT * FROM documents WHERE job_id=? ORDER BY id DESC", (job_id,))
+    job["runs"] = db.query("SELECT * FROM agent_runs WHERE job_id=? ORDER BY id DESC", (job_id,))
+    return job
+
+
+@app.post("/api/jobs/{job_id}")
+def api_job_update(job_id: int, body: dict = Body(...)):
+    allowed = {"app_status", "notes", "deadline", "period_start", "period_end"}
+    for k, v in body.items():
+        if k in allowed:
+            db.execute(f"UPDATE jobs SET {k}=? WHERE id=?", (v or None, job_id))
+    if "period_start" in body or "period_end" in body:  # you corrected the dates by hand
+        db.execute("UPDATE jobs SET period_estimated=0, period_basis='set by you' WHERE id=?", (job_id,))
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/description")
+def api_job_fetch_description(job_id: int):
+    job = db.query_one("SELECT * FROM jobs WHERE id=?", (job_id,))
+    if not job:
+        raise HTTPException(404)
+    job["description"] = ""
+    text = documents.ensure_description(job)
+    return {"description": text}
+
+
+@app.post("/api/jobs")
+def api_job_add(body: dict = Body(...)):
+    """Add a posting by hand (e.g. one you found on LinkedIn)."""
+    title, company, url = body.get("title", "").strip(), body.get("company", "").strip(), body.get("url", "").strip()
+    if not (title and company and url):
+        raise HTTPException(400, "title, company and url are required")
+    from .scrapers.base import canonical_uid
+    uid = canonical_uid(url, "manual:" + re.sub(r"\W+", "", url)[-60:])
+    now = db.now_iso()
+    per = {"start": body.get("period_start") or None, "end": body.get("period_end") or None,
+           "estimated": False, "basis": "set by you"}
+    if not per["start"]:
+        per = internship_period(title, body.get("description", "")) or {}
+    db.execute(
+        "INSERT OR IGNORE INTO jobs(uid, source, company, title, location, url, apply_url, description, terms, "
+        "period_start, period_end, period_estimated, period_basis, posted_at, "
+        "deadline, matched_keywords, first_seen, last_seen, app_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (uid, "manual", company, title, body.get("location", "Singapore"), url, url, body.get("description", ""),
+         "[]", per.get("start"), per.get("end"), int(bool(per.get("estimated"))), per.get("basis"),
+         body.get("posted_at") or None, body.get("deadline") or None, json.dumps(["added manually"]), now, now, "saved"))
+    return db.query_one("SELECT id FROM jobs WHERE uid=?", (uid,))
+
+
+# ------------------------------------------------------------------ scrape
+@app.post("/api/scrape")
+def api_scrape():
+    started = scrapers.run_scrape_async("manual")
+    return {"started": started, **scrapers.state()}
+
+
+@app.get("/api/scrape")
+def api_scrape_state():
+    st = scrapers.state()
+    st["history"] = db.query("SELECT * FROM scrape_runs ORDER BY id DESC LIMIT 15")
+    job = scheduler.get_job("daily_scrape")
+    st["next_run"] = job.next_run_time.isoformat() if job and job.next_run_time else None
+    return st
+
+
+# ---------------------------------------------------------------- settings
+@app.get("/api/settings")
+def api_settings():
+    import os
+    from .config import ENV_FILE
+    return {"settings": get_settings(), "defaults": DEFAULTS, "companies": get_companies(),
+            "discovered": get_discovered(), "llm_available": llm.available(), "ai": llm.describe(),
+            "env_file": str(ENV_FILE), "env_file_exists": ENV_FILE.exists(),
+            "search_provider": contacts.search_provider(), "smtp_configured": outreach.smtp_configured()}
+
+
+@app.post("/api/settings")
+def api_settings_save(body: dict = Body(...)):
+    s = update_settings(body)
+    schedule_daily()
+    if any(k in body for k in ("keywords", "intern_terms", "exclude_keywords", "locations")):
+        rematch()
+    return {"ok": True, "settings": s}
+
+
+def rematch() -> int:
+    """Re-check stored postings against the current keywords and locations."""
+    s = get_settings()
+    n = 0
+    for r in db.query("SELECT id, title, location FROM jobs WHERE source <> 'manual'"):
+        m = match_keywords(r["title"], s["keywords"], s["intern_terms"], s["exclude_keywords"])
+        if not location_allowed(r["location"] or "", s.get("locations") or []):
+            m = []
+        db.execute("UPDATE jobs SET matched_keywords=? WHERE id=?", (json.dumps(m), r["id"]))
+        n += bool(m)
+    return n
+
+
+@app.post("/api/companies")
+def api_companies(body: dict = Body(...)):
+    set_companies(body)
+    return {"ok": True, "companies": get_companies()}
+
+
+# ----------------------------------------------------------------- profile
+@app.get("/api/profile")
+def api_profile():
+    return {"profile": get_profile(), "samples": db.query("SELECT * FROM writing_samples ORDER BY id DESC")}
+
+
+@app.post("/api/profile")
+def api_profile_save(body: dict = Body(...)):
+    return {"profile": update_profile(body)}
+
+
+@app.post("/api/profile/resume")
+def api_profile_resume(file: UploadFile = File(...)):
+    ext = Path(file.filename or "resume.pdf").suffix.lower()
+    if ext not in (".pdf", ".docx", ".txt", ".md"):
+        raise HTTPException(400, "Upload a PDF, DOCX, TXT or MD file")
+    name = f"master_resume{ext}"
+    dest = UPLOAD_DIR / name
+    with dest.open("wb") as fh:
+        shutil.copyfileobj(file.file, fh)
+    text = documents.extract_text(dest)
+    update_profile({"master_resume_file": name, "master_resume_text": text})
+    return {"text": text, "file": name}
+
+
+@app.post("/api/samples")
+def api_sample_add(title: str = Form(""), content: str = Form(""), file: UploadFile | None = File(None)):
+    if file is not None and file.filename:
+        tmp = UPLOAD_DIR / f"sample_{Path(file.filename).name}"
+        with tmp.open("wb") as fh:
+            shutil.copyfileobj(file.file, fh)
+        content = documents.extract_text(tmp)
+        title = title or file.filename
+    if len(content.strip()) < 50:
+        raise HTTPException(400, "Sample is too short (need at least a paragraph)")
+    db.execute("INSERT INTO writing_samples(title, content, created_at) VALUES(?,?,?)",
+               (title, content.strip(), db.now_iso()))
+    return {"ok": True}
+
+
+@app.delete("/api/samples/{sid}")
+def api_sample_del(sid: int):
+    db.execute("DELETE FROM writing_samples WHERE id=?", (sid,))
+    return {"ok": True}
+
+
+@app.post("/api/voice")
+def api_voice():
+    return {"voice_profile": documents.build_voice_profile()}
+
+
+# --------------------------------------------------------------- documents
+def _job(job_id: int) -> dict:
+    job = db.query_one("SELECT * FROM jobs WHERE id=?", (job_id,))
+    if not job:
+        raise HTTPException(404)
+    return job
+
+
+@app.post("/api/jobs/{job_id}/tailor")
+def api_tailor(job_id: int):
+    return documents.tailor_resume(_job(job_id))
+
+
+@app.post("/api/jobs/{job_id}/cover")
+def api_cover(job_id: int, body: dict = Body(default={})):
+    return documents.cover_letter(_job(job_id), body.get("instructions", ""))
+
+
+@app.get("/api/docs")
+def api_docs():
+    return db.query("SELECT d.id, d.kind, d.title, d.updated_at, d.job_id, j.company, j.title AS job_title "
+                    "FROM documents d LEFT JOIN jobs j ON j.id=d.job_id ORDER BY d.id DESC LIMIT 200")
+
+
+@app.get("/api/docs/{doc_id}")
+def api_doc(doc_id: int):
+    d = db.query_one("SELECT * FROM documents WHERE id=?", (doc_id,))
+    if not d:
+        raise HTTPException(404)
+    return d
+
+
+@app.put("/api/docs/{doc_id}")
+def api_doc_save(doc_id: int, body: dict = Body(...)):
+    db.execute("UPDATE documents SET content=?, updated_at=? WHERE id=?", (body.get("content", ""), db.now_iso(), doc_id))
+    return {"ok": True}
+
+
+@app.delete("/api/docs/{doc_id}")
+def api_doc_delete(doc_id: int):
+    db.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+    return {"ok": True}
+
+
+@app.get("/api/docs/{doc_id}/{fmt}")
+def api_doc_export(doc_id: int, fmt: str):
+    d = db.query_one("SELECT * FROM documents WHERE id=?", (doc_id,))
+    if not d:
+        raise HTTPException(404)
+    if fmt == "docx":
+        p = documents.export_docx(d)
+    elif fmt == "pdf":
+        p = documents.export_pdf(d)
+    else:
+        raise HTTPException(400)
+    return FileResponse(p, filename=p.name)
+
+
+# ------------------------------------------------------------------ agents
+@app.post("/api/jobs/{job_id}/apply")
+def api_apply(job_id: int):
+    _job(job_id)
+    return {"run_id": runner.enqueue(job_id)}
+
+
+@app.post("/api/apply_url")
+def api_apply_url(body: dict = Body(...)):
+    url = (body.get("url") or "").strip()
+    if not url.startswith("http"):
+        raise HTTPException(400, "Enter a full URL starting with http")
+    return {"run_id": runner.enqueue(None, url)}
+
+
+@app.get("/api/agents")
+def api_agents():
+    runs = db.query("SELECT r.*, j.company, j.title FROM agent_runs r LEFT JOIN jobs j ON j.id=r.job_id "
+                    "ORDER BY r.id DESC LIMIT 100")
+    pending = db.query("SELECT run_id, COUNT(*) n FROM input_requests WHERE status='pending' GROUP BY run_id")
+    pmap = {p["run_id"]: p["n"] for p in pending}
+    for r in runs:
+        r["pending_inputs"] = pmap.get(r["id"], 0)
+    return runs
+
+
+@app.get("/api/agents/{run_id}")
+def api_agent(run_id: int):
+    r = db.query_one("SELECT r.*, j.company, j.title FROM agent_runs r LEFT JOIN jobs j ON j.id=r.job_id WHERE r.id=?",
+                     (run_id,))
+    if not r:
+        raise HTTPException(404)
+    r["events"] = db.query("SELECT * FROM agent_events WHERE run_id=? ORDER BY id", (run_id,))
+    reqs = db.query("SELECT * FROM input_requests WHERE run_id=? AND status='pending' ORDER BY id", (run_id,))
+    for q in reqs:
+        q["options"] = db.jloads(q["options"], [])
+    r["requests"] = reqs
+    return r
+
+
+@app.post("/api/agents/{run_id}/answers")
+def api_agent_answers(run_id: int, body: dict = Body(...)):
+    try:
+        runner.submit_answers(run_id, body.get("answers", {}), body.get("skipped", []))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/agents/{run_id}/command")
+def api_agent_command(run_id: int, body: dict = Body(...)):
+    cmd = body.get("command")
+    if cmd not in ("continue", "submit", "i_submitted", "cancel"):
+        raise HTTPException(400, "unknown command")
+    try:
+        runner.send_command(run_id, cmd)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.get("/api/status")
+def api_status():
+    waiting = db.query_one("SELECT COUNT(*) n FROM agent_runs WHERE status IN ('waiting_input','waiting_user','ready_to_submit')")
+    job = scheduler.get_job("daily_scrape")
+    drafts = db.query_one("SELECT COUNT(*) n FROM emails WHERE status='draft'")
+    return {"agents_waiting": waiting["n"] if waiting else 0, "scrape_running": scrapers.state()["running"],
+            "drafts": drafts["n"] if drafts else 0,
+            "next_run": job.next_run_time.isoformat() if job and job.next_run_time else None}
+
+
+# ---------------------------------------------------------------- contacts
+@app.get("/api/outreach/status")
+def api_outreach_status():
+    return {"ai": llm.describe(), "search_provider": contacts.search_provider(),
+            "smtp_configured": outreach.smtp_configured(), "smtp_user": os.environ.get("SMTP_USER", "")}
+
+
+@app.get("/api/contacts")
+def api_contacts(job_id: int | None = None):
+    sql = ("SELECT c.*, j.title AS job_title, j.company AS job_company FROM contacts c "
+           "LEFT JOIN jobs j ON j.id=c.job_id")
+    params: list = []
+    if job_id:
+        sql += " WHERE c.job_id=?"
+        params.append(job_id)
+    sql += " ORDER BY c.job_id DESC, CASE c.confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, c.id"
+    return db.query(sql, params)
+
+
+@app.post("/api/jobs/{job_id}/find_contacts")
+def api_find_contacts(job_id: int):
+    return contacts.find_contacts(_job(job_id))
+
+
+@app.get("/api/jobs/{job_id}/search_links")
+def api_search_links(job_id: int):
+    j = _job(job_id)
+    return contacts.manual_search_links(j["company"], j["title"])
+
+
+@app.post("/api/contacts")
+def api_contact_add(body: dict = Body(...)):
+    job = _job(int(body.get("job_id") or 0))
+    cid = db.execute("INSERT INTO contacts(job_id, company, name, title, email, linkedin_url, source_kind, source_url, "
+                     "confidence, notes, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                     (job["id"], job["company"], body.get("name", ""), body.get("title", ""), body.get("email", ""),
+                      body.get("linkedin_url", ""), "manual", body.get("source_url", ""), "high", body.get("notes", ""),
+                      db.now_iso()))
+    return db.query_one("SELECT * FROM contacts WHERE id=?", (cid,))
+
+
+@app.put("/api/contacts/{cid}")
+def api_contact_update(cid: int, body: dict = Body(...)):
+    for k in ("name", "title", "email", "linkedin_url", "notes"):
+        if k in body:
+            db.execute(f"UPDATE contacts SET {k}=? WHERE id=?", (body[k], cid))
+    return {"ok": True}
+
+
+@app.delete("/api/contacts/{cid}")
+def api_contact_delete(cid: int):
+    db.execute("DELETE FROM contacts WHERE id=?", (cid,))
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ emails
+def _email(eid: int) -> dict:
+    e = db.query_one("SELECT e.*, j.company, j.title AS job_title FROM emails e LEFT JOIN jobs j ON j.id=e.job_id "
+                     "WHERE e.id=?", (eid,))
+    if not e:
+        raise HTTPException(404)
+    e["gmail_url"] = outreach.gmail_compose_url(e)
+    e["mailto_url"] = outreach.mailto_url(e)
+    return e
+
+
+@app.get("/api/emails")
+def api_emails():
+    return db.query("SELECT e.id, e.job_id, e.to_email, e.to_name, e.subject, e.status, e.updated_at, e.sent_at, "
+                    "j.company, j.title AS job_title FROM emails e LEFT JOIN jobs j ON j.id=e.job_id ORDER BY e.id DESC")
+
+
+@app.get("/api/emails/{eid}")
+def api_email(eid: int):
+    return _email(eid)
+
+
+@app.post("/api/emails/draft")
+def api_email_draft(body: dict = Body(...)):
+    job = _job(int(body.get("job_id") or 0))
+    contact = db.query_one("SELECT * FROM contacts WHERE id=?", (body["contact_id"],)) if body.get("contact_id") else None
+    if not job.get("description"):
+        documents.ensure_description(job)
+        job = _job(job["id"])
+    e = outreach.draft_email(job, contact, body.get("instructions", ""))
+    return _email(e["id"])
+
+
+@app.put("/api/emails/{eid}")
+def api_email_save(eid: int, body: dict = Body(...)):
+    e = _email(eid)
+    if e["status"] == "sent":
+        raise HTTPException(400, "This email was already sent")
+    for k in ("to_email", "to_name", "subject", "body", "attach_resume"):
+        if k in body:
+            v = int(bool(body[k])) if k == "attach_resume" else body[k]
+            db.execute(f"UPDATE emails SET {k}=?, updated_at=? WHERE id=?", (v, db.now_iso(), eid))
+    return _email(eid)
+
+
+@app.post("/api/emails/{eid}/send")
+def api_email_send(eid: int, body: dict = Body(...)):
+    """Sends ONE draft, only when you press Send and confirm in the app."""
+    if body.get("confirm") is not True:
+        raise HTTPException(400, "Sending needs your confirmation")
+    e = _email(eid)
+    if e["status"] == "sent":
+        raise HTTPException(400, "Already sent")
+    try:
+        outreach.send_email(e)
+    except Exception as ex:  # noqa: BLE001
+        db.execute("UPDATE emails SET status='failed', error=?, updated_at=? WHERE id=?", (str(ex)[:500], db.now_iso(), eid))
+        raise HTTPException(400, f"Not sent: {ex}")
+    now = db.now_iso()
+    db.execute("UPDATE emails SET status='sent', error=NULL, sent_at=?, updated_at=? WHERE id=?", (now, now, eid))
+    return _email(eid)
+
+
+@app.post("/api/emails/{eid}/status")
+def api_email_status(eid: int, body: dict = Body(...)):
+    st = body.get("status")
+    if st not in ("draft", "sent", "opened_in_mail_app"):
+        raise HTTPException(400)
+    now = db.now_iso()
+    db.execute("UPDATE emails SET status=?, error='', sent_at=CASE WHEN ?='sent' THEN ? ELSE sent_at END, updated_at=? WHERE id=?",
+               (st, st, now, now, eid))
+    return _email(eid)
+
+
+@app.delete("/api/emails/{eid}")
+def api_email_delete(eid: int):
+    db.execute("DELETE FROM emails WHERE id=?", (eid,))
+    return {"ok": True}

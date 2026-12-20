@@ -1,0 +1,157 @@
+# Internship Hub
+
+An all-in-one internship application platform for **Singapore** that runs on your own laptop.
+
+* **Finds postings every morning**: scrapes Singapore tech internships from public sources at 7:30 am (you choose the time) and keeps them in one dashboard. Only postings located in Singapore are kept.
+* **Real dates**: each posting shows the internship's actual start and end dates (e.g. *12 May 2027 – 15 Aug 2027*) read from the posting. If a posting only says “Summer 2027” or “Winter 2027”, it is converted to dates and marked *estimated*. You can correct dates by hand.
+* **Exact posting time**: shows when the company posted it, to the minute, in Singapore time (e.g. *16 Dec 2026, 2:12 pm SGT · 4 h ago*). A few sources only publish the date; those say so.
+* **Editable keywords**: software engineer intern, data engineer intern, product manager intern and ~30 more tech and tech-adjacent roles out of the box. Add or remove any of them in Settings.
+* **Highlights what's stale**: closed postings and passed deadlines are **red**, postings that are too old or start outside your chosen window are **amber**. They stay visible, and you can change the timeframe right on the dashboard.
+* **Application agents**: press **Apply** and an agent opens a real browser window, follows the posting to the company's own application site (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, …), and fills in the form from your profile. It **stops and asks you in the app** for sensitive details (address, NRIC/passport, date of birth, gender/race, salary, …) and for anything it isn't sure about. By default it waits for your review before submitting.
+* **Tailored resumes and cover letters**: the AI (Google Gemini, free tier) rewrites your master resume for each posting (without inventing anything) and writes cover letters in **your own voice**, learned from writing samples you give it.
+* **Recruiter & HR contacts** (new): for any posting, finds who to contact (recruiter or HR names, public LinkedIn profiles and emails) from the posting itself, the company's website and web search. Every contact shows where it came from and how sure the app is.
+* **Outreach emails** (new): the AI drafts a short, personal email to that contact. You read and edit it, then **you** press Send (and confirm), or open it in Gmail. Nothing is ever sent automatically.
+* **Tracker**: mark each posting as saved / applying / applied / interview / offer / rejected, and keep notes.
+
+Everything (database, documents, browser logins) stays in the `data` folder on your laptop.
+
+---
+
+## Setup on Windows (step by step)
+
+You need about 15 minutes and an internet connection.
+
+1. **Install Python 3.11 or newer** (skip if you already have it).
+   Download it from <https://www.python.org/downloads/>. In the installer, **tick “Add python.exe to PATH”**, then click *Install Now*.
+   *(You have Anaconda: that works too. Open the “Anaconda Prompt” instead of a normal Command Prompt in the steps below.)*
+2. **Unzip** `internship-hub.zip` somewhere easy, for example `Documents\internship-hub`.
+3. **Double-click `setup_windows.bat`** in that folder. It creates a private Python environment, installs the packages and downloads the browser the agents use. Wait until it says *Setup finished* (3–10 minutes).
+   If Windows shows “Windows protected your PC”, click *More info* → *Run anyway* (it's a plain text script; you can open it in Notepad to check).
+   If double-clicking doesn't work, open Command Prompt, `cd` into the folder and run `setup_windows.bat`.
+4. **Double-click `start_windows.bat`**. Your browser opens <http://127.0.0.1:8765>. Keep the black window open while you use the app (closing it stops the app).
+5. **Put your Gemini API key in the `.env` file** (needed for tailored resumes, cover letters, email drafts and tricky form questions; scraping, autofill and the contact finder work without it):
+   * Get a free key at <https://aistudio.google.com/apikey> (sign in with your Google account, press *Create API key*). No card needed.
+   * Setup already created a file called `.env` in the app folder and opened it in Notepad. If you closed it, right-click `.env` → *Open with* → *Notepad*. (If there is no `.env`, copy `.env.example` and rename the copy to `.env`.)
+   * Paste your key after the equals sign so the line reads `GEMINI_API_KEY=AIza...` (no spaces, no quotes). Save.
+   * Restart the app (close the black window, double-click `start_windows.bat`). **Settings → AI, web search and email** should now show *Gemini · gemini-3.6-flash*.
+   * The key never goes into the app's database or web pages. Don't share or upload the `.env` file.
+   * **Free tier notes**: the app uses `gemini-3.6-flash` and automatically switches to another free model (3.8 Flash, 3.5 Flash-Lite, 3.1 Flash-Lite) if one is busy or hits its limit. The free tier allows a limited number of requests per minute and per day, which is plenty for one person; if you see a “rate limit” message, wait a minute and try again. To force a model, add `GEMINI_MODEL=...` to `.env`.
+   * **Privacy**: on Google's free tier, Google may use what you send to improve its products. The app never sends your sensitive details (address, NRIC, date of birth, etc.) to the AI, but your resume and writing samples are sent when you tailor documents. If that bothers you, enable billing on the key (Google then doesn't use your data) or use Claude instead (`ANTHROPIC_API_KEY=` plus `AI_PROVIDER=claude`).
+   * *Optional extras in the same file*: `TAVILY_API_KEY` (free, lets the contact finder search the web) and `SMTP_USER` / `SMTP_PASSWORD` (lets you send approved emails from the app). See *Recruiter contacts and emails* below.
+6. Do the **first-run checklist** below.
+7. *(Recommended)* **Start automatically at login** so the morning scrape always happens: double-click `scripts\autostart_windows.bat`. After that the app runs in the background and you just open <http://127.0.0.1:8765> in your browser.
+   To undo: open Command Prompt and run `schtasks /Delete /TN "Internship Hub" /F`.
+
+## Setup on macOS
+
+1. Install Python 3.11+ from <https://www.python.org/downloads/> (or `brew install python`).
+2. Unzip the folder, open **Terminal**, and `cd` into it (type `cd `, drag the folder onto the Terminal window, press Enter).
+3. Run `bash setup_mac.sh` and wait for *Setup finished*.
+4. Run `bash start_mac.sh`. The app opens at <http://127.0.0.1:8765>.
+5. Setup opens `.env` in TextEdit: paste your key after `GEMINI_API_KEY=`, save, then restart the app (step 5 above).
+6. *(Recommended)* run `bash scripts/autostart_mac.sh` to start it in the background at every login.
+
+---
+
+## First-run checklist (in the app)
+
+1. **Profile & voice → Basic details**: name, email, phone, university, degree, graduation date, LinkedIn/GitHub, etc. Save.
+   Do **not** put your address, NRIC or similar here; the agents ask you for those each time and never store them.
+2. **Profile & voice → Master resume**: upload your full resume (PDF or DOCX). Check the extracted text and fix anything the PDF reader mangled. Save.
+3. **Profile & voice → Your writing voice**: add 2–5 pieces you wrote yourself (old cover letters, personal statements, essays, LinkedIn posts). Press **Analyse my voice**. You can edit the resulting style guide.
+4. **Settings**: review keywords, the timeframe and the morning scrape time. *Locations to keep* is set to Singapore. Add companies that hire interns in Singapore to the job-board lists. Save.
+5. **Postings → Scrape now**. The first scrape takes a few minutes (it checks a few hundred company job boards). After that it runs every morning by itself.
+6. **Try an agent safely first**: on the **Agents** page paste `http://127.0.0.1:8765/demo/posting.html` and press **Send agent**. It's a fake application form. Watch the browser window, answer its questions in the app, and see how the review step works.
+
+## Day-to-day use
+
+* **Postings**: each card shows the internship dates, the exact time it was posted (SGT), location and deadline. Filter by text, your status and source; sort by newest or earliest start; hide or show expired / out-of-timeframe postings; click a count at the top to show only that group; change the timeframe at the top. Click a role to open it.
+* **Posting page**: see the dates and where they came from (fix them with *edit* if the posting was unclear), fetch the full job description, **Tailor my resume**, **Write cover letter** (with optional notes on what to mention), edit the result, download DOCX or PDF, and press **Apply with an agent**. The agent uploads the newest tailored resume (as PDF) and cover letter for that posting, or your master resume if there's no tailored one.
+* **Agents**: each run shows what the agent did (with screenshots), questions waiting for you (🔒 = sensitive), and buttons: *Continue*, *Submit for me*, *I submitted it myself*, *Cancel*. The nav bar shows a badge when an agent is waiting for you. Up to 3 agents run at once, each in its own browser window.
+* **Recruiters**: pick a posting and press **Find contacts**, or press *Find recruiter / HR* on a posting page. See below.
+* **Emails**: write, edit and send outreach drafts. The nav bar shows how many drafts are waiting for you.
+* **Add posting**: add roles you find elsewhere (LinkedIn, your school's career portal, a friend) and use the same tailoring and agents on them.
+
+## How the agents handle your information
+
+* Filled automatically: details from your profile (name, email, phone, school, links, …), your resume / cover letter files, and simple questions the AI can answer truthfully from your profile.
+* **Always asked in the app, never stored, never sent to the AI**: address and postal code, NRIC / FIN / passport / other ID numbers, date of birth, gender / race / religion / disability / veteran status, bank details and salary history, expected salary. You can change these categories in **Settings → Agents** (for example, also ask about visa/citizenship questions).
+* **Always left for you in the browser window**: passwords and account creation, CAPTCHAs, “I agree to the privacy policy” style checkboxes.
+* Open-ended questions (“Why do you want to join us?”) are drafted by the AI in your voice and marked “review it” in the activity log.
+* With **auto-submit off** (the default) the agent never presses the final Submit without you. Screenshots are not taken while sensitive answers are on screen.
+* Workday and similar sites need an account per company. The agent pauses so you can sign in or create one in its browser window; the login is remembered for next time.
+
+## Recruiter contacts and emails
+
+**Finding contacts (Recruiters page).** For the chosen posting the app checks, in order:
+1. the job description (some list a recruiter's name or a careers email);
+2. the company's own website (homepage, careers and contact pages) for public HR / careers emails;
+3. web search, if you added a free `TAVILY_API_KEY` to `.env` (sign up at <https://app.tavily.com>, 1,000 free searches a month, no card; each *Find contacts* uses about 3). This finds recruiters' public LinkedIn profiles from search results, preferring people in Singapore;
+4. if it knows a person's name and the company's email pattern, it suggests a likely address, clearly marked **guess**. Check a guess before you use it.
+
+Each contact shows a confidence level and a link to where it was found. Gemini then ranks the results if your key is set. The app never logs in to or scrapes LinkedIn (LinkedIn forbids it); instead, **Search it yourself** gives one-click LinkedIn and Google searches for your own browser, and you can **add a contact by hand**.
+
+**Emails page.** Pick a posting and a contact (or “Hiring team”), add anything you want mentioned (e.g. “met their engineer at the NUS career fair”) and press **Write draft**. Gemini writes a short, polite email in your voice that only uses facts from your profile and the posting. Then:
+* edit the subject and message as much as you like and press **Save**;
+* **Open in Gmail** opens the draft in Gmail's compose window, ready for you to send there (no setup needed), or **Open in mail app** uses your default mail program;
+* **Send…** (only if you set up SMTP below) shows a final confirmation with the recipient, subject and attachment; the email goes out only when you press **Yes, send it**. Tick *Attach my resume* to include your tailored (or master) resume PDF;
+* **I sent it myself** marks it as sent. Sent emails are locked so you have a record.
+
+**Optional: sending from the app with Gmail.** Turn on 2-Step Verification for your Google account, create an App Password at <https://myaccount.google.com/apppasswords>, and put it in `.env`:
+```
+SMTP_USER=yourname@gmail.com
+SMTP_PASSWORD=the16letterapppassword
+SMTP_FROM_NAME=Your Name
+```
+Restart the app. Use an app password, never your normal Gmail password.
+
+## Where the postings come from
+
+| Source | What it is |
+|---|---|
+| MyCareersFuture | Singapore's government job portal (public search API). The main source of local roles. |
+| Greenhouse, Lever, Ashby, SmartRecruiters | The public job-board APIs these applicant-tracking systems provide for exactly this purpose. Checked for the companies listed in Settings plus auto-discovered ones; only their Singapore roles are kept. |
+| SimplifyJobs internship lists | Community-maintained, MIT-licensed lists of tech internships on GitHub. Mostly US, so it adds few Singapore roles, but it is used to **auto-discover** hundreds of tech companies' job boards, which often have Singapore internships. |
+
+The app deliberately does **not** scrape LinkedIn, Indeed, Glassdoor or JobStreet, because their terms forbid automated collection. Add those roles with **+ Add posting** instead. Scraping runs once a day, with small delays between requests.
+
+How the statuses work:
+
+* **Expired (red)**: the source marks it closed, it disappeared from the company's job board, or its deadline has passed.
+* **Out of timeframe (amber)**: posted longer ago than your “posted in the last N days”, or its start date is outside your start window. Estimated dates (converted from “Summer 2027” etc.) get a month of leeway. Postings with no dates at all are never marked out of timeframe.
+
+How seasons are converted when a posting gives no dates: Summer → 1 May – 31 Aug, Fall/Autumn → 1 Sep – 31 Dec, Winter → 1 Jan – 30 Apr, Spring → 1 Jan – 31 May (of the stated year).
+
+About posting times: MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruiters publish the exact time, so you see it to the minute in SGT. The SimplifyJobs lists only publish a date; those cards say *(source gives no time)*. Every card also shows when this app first found the posting.
+
+## Troubleshooting
+
+* **“Could not start a browser”**: run `.venv\Scripts\python -m playwright install chromium` (Windows) or `.venv/bin/python -m playwright install chromium` (Mac) inside the folder. Or choose *Microsoft Edge* / *Google Chrome* under **Settings → Agents → Browser**.
+* **A source shows errors in Settings → Recent scrapes**: hover the error count to see why. “board not found” means a company moved job-board provider; remove it from the list.
+* **Settings says the AI isn't set up**: check the file is named exactly `.env` (not `.env.txt`; in File Explorer turn on *View → File name extensions*), the line is `GEMINI_API_KEY=AIza...`, and restart the app.
+* **“Google rejected GEMINI_API_KEY”**: the key was mistyped or deleted. Create a new one at <https://aistudio.google.com/apikey>.
+* **“rate limit” / “quota” from Gemini**: the free tier allows only so many requests per minute and per day. Wait a minute (or until tomorrow for the daily limit) and try again.
+* **Find contacts finds nothing**: many companies don't publish HR emails. Add `TAVILY_API_KEY` to `.env`, or use the *Search it yourself* links and add the person by hand.
+* **Send fails with “Username and Password not accepted”**: use a Gmail App Password (see above), not your normal password.
+* **Port 8765 is busy**: set the environment variable `IHUB_PORT=8780` before starting.
+* **The agent filled something wrong**: fix it in the browser window before you press *Submit for me*. Better profile details (and the “Other answers” box) make it smarter next time.
+* **Start over**: stop the app and delete the `data` folder (this deletes all postings, documents and saved browser logins).
+* **Run the self-tests**: `.venv\Scripts\python tests\test_core.py`.
+
+## Project layout
+
+```
+app/
+  main.py            web app, API and the daily scheduler
+  scrapers/          job sources and keyword matching pipeline
+  matching.py        keyword matching, term detection, expired / timeframe logic
+  documents.py       resume tailoring, cover letters, voice profile, DOCX/PDF export
+  llm.py             AI wrapper (Gemini by default, Claude optional)
+  contacts.py        recruiter / HR contact finder
+  outreach.py        email drafts, Gmail links and SMTP sending
+  agent/             browser agents (form discovery, sensitive-field rules, runner)
+templates/, static/  the web interface
+tests/               self-tests and the demo application form
+data/                created on first run: database, uploads, outputs, browser profiles
+.env                 your API keys and email settings (created by setup from .env.example; never shared)
+```

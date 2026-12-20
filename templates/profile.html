@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Profile · Internship Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div class="grow"><h1>Profile &amp; voice</h1><div class="sub">What agents fill in, your master resume, and how you write</div></div></div>
+<div class="callout info small">Agents fill forms from this page. Keep only <b>non-sensitive</b> details here. Things like your
+  address, NRIC/passport number, date of birth, gender or salary expectations are deliberately not stored: the agent asks you
+  for them every time.</div>
+
+<div class="grid2">
+  <div>
+    <div class="panel">
+      <h2>Basic details</h2>
+      <div class="grid2" id="pf"></div>
+      <label class="f" style="margin-top:10px">Other answers the agent may use (one per line, e.g. “Willing to relocate: Yes”, “Can work 40h/week: Yes”)
+        <textarea id="p-extra_answers"></textarea></label>
+      <div class="row" style="margin-top:10px"><button class="primary" onclick="saveProfile(this)">Save profile</button></div>
+    </div>
+  </div>
+  <div>
+    <div class="panel">
+      <h2>Master resume</h2>
+      <p class="muted small" style="margin-top:0">Upload your full resume (PDF or DOCX). Every tailored resume is built from this, and
+        agents upload it when there is no tailored one. Check the extracted text below and fix anything the PDF reader got wrong.</p>
+      <div class="row"><input type="file" id="resume-file" accept=".pdf,.docx,.txt,.md"><button onclick="uploadResume(this)">Upload</button>
+        <span id="resume-name" class="muted small"></span></div>
+      <textarea id="p-master_resume_text" class="code" style="min-height:260px;margin-top:10px"></textarea>
+      <div class="row" style="margin-top:8px"><button class="sm" onclick="saveProfile(this)">Save resume text</button></div>
+    </div>
+
+    <div class="panel">
+      <h2>Your writing voice</h2>
+      <p class="muted small" style="margin-top:0">Add 2–5 things you wrote yourself: old cover letters, personal statements, essays,
+        LinkedIn posts, even long messages. The AI studies them so cover letters and form answers sound like you.</p>
+      <input type="text" id="s-title" placeholder="Title (e.g. 'Scholarship essay 2025')" style="width:100%">
+      <textarea id="s-content" placeholder="Paste text here…" style="margin-top:6px"></textarea>
+      <div class="row" style="margin-top:6px"><span class="muted small">or upload</span><input type="file" id="s-file" accept=".pdf,.docx,.txt,.md">
+        <button onclick="addSample(this)">Add sample</button></div>
+      <div id="samples" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:12px"><button class="primary" onclick="buildVoice(this)">Analyse my voice</button>
+        <span class="muted small">Re-run after adding samples.</span></div>
+      <label class="f" style="margin-top:10px">Voice style guide (editable)<textarea id="p-voice_profile" style="min-height:180px"></textarea></label>
+      <div class="row" style="margin-top:8px"><button class="sm" onclick="saveProfile(this)">Save style guide</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const FIELDS = [
+  ['first_name', 'First name'], ['last_name', 'Last name'], ['preferred_name', 'Preferred name'], ['email', 'Email'],
+  ['phone', 'Phone (with country code)'], ['city', 'City'], ['country', 'Country'], ['linkedin', 'LinkedIn URL'],
+  ['github', 'GitHub URL'], ['portfolio', 'Portfolio / website'], ['school', 'University'], ['degree', 'Degree (e.g. Bachelor of Computing)'],
+  ['major', 'Major / field of study'], ['graduation_date', 'Expected graduation (e.g. May 2028)'], ['gpa', 'GPA / CAP (leave blank to be asked)'],
+  ['current_year_of_study', 'Year of study'], ['earliest_start_date', 'Earliest start date'], ['internship_duration', 'Internship duration (e.g. 10–12 weeks)'],
+  ['work_authorization_note', 'Work authorisation (e.g. Singapore citizen)'], ['how_did_you_hear', '“How did you hear about us?” answer'],
+];
+document.getElementById('pf').innerHTML = FIELDS.map(([k, l]) => `<label class="f">${l}<input type="text" id="p-${k}"></label>`).join('');
+
+async function load() {
+  const { profile, samples } = await api('/api/profile');
+  for (const k of Object.keys(profile)) { const el = document.getElementById('p-' + k); if (el) el.value = profile[k] || ''; }
+  document.getElementById('resume-name').textContent = profile.master_resume_file ? 'Current: ' + profile.master_resume_file : 'No file uploaded';
+  document.getElementById('samples').innerHTML = samples.length ? samples.map(s => `<div class="row small" style="padding:3px 0">
+    <span class="grow"><b>${esc(s.title || 'Untitled')}</b> <span class="muted">${s.content.split(/\s+/).length} words</span></span>
+    <button class="sm danger" onclick="delSample(${s.id})">Remove</button></div>`).join('') : '<div class="muted small">No samples yet.</div>';
+}
+
+async function saveProfile(btn) {
+  const body = {};
+  document.querySelectorAll('[id^="p-"]').forEach(el => body[el.id.slice(2)] = el.value);
+  await busy(btn, async () => { await api('/api/profile', { method: 'POST', body }); toast('Saved'); });
+}
+
+async function uploadResume(btn) {
+  const f = document.getElementById('resume-file').files[0];
+  if (!f) return toast('Choose a file first', true);
+  const fd = new FormData(); fd.append('file', f);
+  await busy(btn, async () => {
+    const r = await api('/api/profile/resume', { method: 'POST', body: fd });
+    document.getElementById('p-master_resume_text').value = r.text;
+    toast('Resume uploaded'); load();
+  });
+}
+
+async function addSample(btn) {
+  const fd = new FormData();
+  fd.append('title', document.getElementById('s-title').value);
+  fd.append('content', document.getElementById('s-content').value);
+  const f = document.getElementById('s-file').files[0];
+  if (f) fd.append('file', f);
+  await busy(btn, async () => {
+    await api('/api/samples', { method: 'POST', body: fd });
+    document.getElementById('s-title').value = ''; document.getElementById('s-content').value = ''; document.getElementById('s-file').value = '';
+    toast('Sample added'); load();
+  });
+}
+async function delSample(id) { await api('/api/samples/' + id, { method: 'DELETE' }); load(); }
+async function buildVoice(btn) {
+  await busy(btn, async () => {
+    const r = await api('/api/voice', { method: 'POST' });
+    document.getElementById('p-voice_profile').value = r.voice_profile;
+    toast('Voice profile updated');
+  });
+}
+load();
+</script>
+{% endblock %}

@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Agents · Internship Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="grow"><h1>Application agents</h1><div class="sub">Agents fill applications in a browser window and ask you here when they need you</div></div>
+  <input type="url" id="any-url" placeholder="Paste any application URL to send an agent there" style="width:420px">
+  <button class="primary" onclick="applyUrl(this)">Send agent</button>
+</div>
+<div class="callout info small">Each agent opens its own browser window on your laptop, follows the Apply button to the company's
+  site and fills in what it knows from your profile. It <b>stops and asks you here</b> for anything sensitive (address, ID numbers,
+  date of birth, demographics, salary…) and for anything it isn't sure about. Your sensitive answers are typed straight into the
+  form and are never saved or sent to the AI. Passwords, CAPTCHAs and consent checkboxes are always left for you in the browser window.
+  Unless you turned on auto-submit, the agent waits for your review before submitting.</div>
+
+<div style="display:grid;grid-template-columns:340px 1fr;gap:18px">
+  <div class="runlist" id="runs"></div>
+  <div id="detail"><div class="panel empty">Select a run on the left.</div></div>
+</div>
+
+<script>
+let sel = parseInt(location.hash.slice(1)) || null;
+let lastDetailSig = '';
+const WAITING = ['waiting_input', 'waiting_user', 'ready_to_submit'];
+
+async function loadRuns() {
+  const runs = await api('/api/agents');
+  if (!sel && runs.length) sel = runs[0].id;
+  document.getElementById('runs').innerHTML = runs.length ? runs.map(r => `
+    <div class="run ${r.id === sel ? 'sel' : ''}" onclick="pick(${r.id})">
+      <div class="row"><b class="grow">${esc(r.company || 'Custom URL')}</b><span class="status st-${r.status}">${r.status.replace(/_/g, ' ')}</span></div>
+      <div class="small">${esc(r.title || r.start_url)}</div>
+      <div class="muted small">#${r.id} · ${fmtTime(r.created_at)}${r.pending_inputs ? ` · <b style="color:var(--warn)">${r.pending_inputs} question(s)</b>` : ''}</div>
+    </div>`).join('') : '<div class="panel empty">No agents yet. Press <b>Apply</b> on a posting.</div>';
+  if (sel) loadDetail();
+}
+
+function pick(id) { sel = id; location.hash = id; lastDetailSig = ''; loadRuns(); }
+
+async function loadDetail() {
+  const r = await api(`/api/agents/${sel}`);
+  // Don't re-render the question form while the user is typing in it.
+  const sig = r.status + '|' + r.message + '|' + r.events.length + '|' + r.requests.map(q => q.id).join(',');
+  if (sig === lastDetailSig) return;
+  const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#req-form');
+  if (typing && r.requests.length) return;
+  lastDetailSig = sig;
+  const waiting = WAITING.includes(r.status);
+  const live = !['submitted', 'done', 'failed', 'cancelled'].includes(r.status);
+  let actions = '';
+  if (r.status === 'ready_to_submit') {
+    actions = `<button class="ok" onclick="cmd('submit', this)">Submit for me</button>
+               <button onclick="cmd('i_submitted', this)">I submitted it myself</button>
+               <button onclick="cmd('continue', this)">Re-check the page</button>`;
+  } else if (r.status === 'waiting_user') {
+    actions = `<button class="primary" onclick="cmd('continue', this)">Continue</button>
+               <button onclick="cmd('i_submitted', this)">I submitted it</button>`;
+  }
+  if (live) actions += `<button class="danger" onclick="cmd('cancel', this)">Cancel agent</button>`;
+
+  let form = '';
+  if (r.requests.length) {
+    form = `<div class="panel"><h2>The agent needs your answers</h2>
+      <p class="muted small" style="margin-top:0">🔒 = sensitive. These answers are typed into the form and then forgotten.</p>
+      <div id="req-form">${r.requests.map(q => reqInput(q)).join('')}</div>
+      <div class="row"><button class="primary" onclick="sendAnswers(this)">Send answers to the agent</button>
+      <span class="muted small">Leave a field blank and tick “skip” to fill it yourself in the browser.</span></div></div>`;
+  }
+  document.getElementById('detail').innerHTML = `
+    <div class="panel">
+      <div class="row"><div class="grow"><div class="muted small">Run #${r.id}${r.ats ? ' · ' + esc(r.ats) : ''}</div>
+        <h2 style="margin:2px 0">${esc(r.company || '')} ${esc(r.title || '')}</h2>
+        <div class="small"><a href="${esc(r.current_url || r.start_url)}" target="_blank" rel="noopener">${esc((r.current_url || r.start_url).slice(0, 110))}</a></div></div>
+        <span class="status st-${r.status}" style="font-size:14px">${r.status.replace(/_/g, ' ')}</span></div>
+      ${r.message ? `<div class="${waiting ? 'callout' : 'callout info'}" style="margin:12px 0 0">${esc(r.message)}</div>` : ''}
+      <div class="row" style="margin-top:12px">${actions}</div>
+    </div>
+    ${form}
+    <div class="panel"><h2>Activity</h2>${r.events.slice().reverse().map(e => `
+      <div class="event ${e.level}"><div class="ts">${new Date(e.ts).toLocaleTimeString()}</div>
+      <div>${esc(e.message)}${e.screenshot ? `<a href="/screenshots/${e.screenshot}" target="_blank"><img src="/screenshots/${e.screenshot}"></a>` : ''}</div></div>`).join('')
+      || '<div class="muted small">Waiting to start…</div>'}</div>`;
+}
+
+function reqInput(q) {
+  const lock = q.sensitive ? '🔒 ' : '';
+  const why = { sensitive: 'sensitive', unknown: 'not sure how to answer' }[q.reason] || q.reason;
+  let input;
+  if (q.options && q.options.length) {
+    input = `<select data-key="${esc(q.field_key)}"><option value="">— choose —</option>${q.options.map(o => `<option>${esc(o)}</option>`).join('')}</select>`;
+  } else if (q.field_type === 'textarea') {
+    input = `<textarea data-key="${esc(q.field_key)}"></textarea>`;
+  } else {
+    const t = q.field_type === 'date' ? 'date' : 'text';
+    input = `<input type="${t}" data-key="${esc(q.field_key)}" autocomplete="off" style="width:100%">`;
+  }
+  return `<div class="req ${q.sensitive ? 'sensitive' : ''}">
+    <div class="row"><b class="grow">${lock}${esc(q.label)}</b><span class="muted small">${esc(why)}</span>
+      <label class="chk small"><input type="checkbox" data-skip="${esc(q.field_key)}"> skip</label></div>
+    <div style="margin-top:6px">${input}</div></div>`;
+}
+
+async function sendAnswers(btn) {
+  const answers = {}, skipped = [];
+  document.querySelectorAll('#req-form [data-key]').forEach(el => { if (el.value.trim()) answers[el.dataset.key] = el.value.trim(); });
+  document.querySelectorAll('#req-form [data-skip]').forEach(el => {
+    if (el.checked || !answers[el.dataset.skip]) { if (!answers[el.dataset.skip]) skipped.push(el.dataset.skip); }
+  });
+  await busy(btn, async () => {
+    await api(`/api/agents/${sel}/answers`, { method: 'POST', body: { answers, skipped } });
+    document.activeElement && document.activeElement.blur();
+    lastDetailSig = '';
+    toast('Sent to the agent');
+    loadRuns();
+  });
+}
+
+async function cmd(c, btn) {
+  if (c === 'cancel' && !confirm('Stop this agent?')) return;
+  await busy(btn, async () => { await api(`/api/agents/${sel}/command`, { method: 'POST', body: { command: c } }); lastDetailSig = ''; loadRuns(); });
+}
+
+async function applyUrl(btn) {
+  await busy(btn, async () => {
+    const r = await api('/api/apply_url', { method: 'POST', body: { url: document.getElementById('any-url').value } });
+    pick(r.run_id);
+  });
+}
+
+loadRuns();
+setInterval(loadRuns, 2500);
+</script>
+{% endblock %}

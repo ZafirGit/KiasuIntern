@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Emails · Internship Hub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="grow"><h1>Outreach emails</h1>
+    <div class="sub">The AI drafts, you check and edit. Nothing is sent until you press Send and confirm.</div></div>
+</div>
+
+<div class="panel">
+  <h2>New draft</h2>
+  <div class="row">
+    <label class="f grow">Posting<select id="job" style="width:100%"></select></label>
+    <label class="f" style="min-width:260px">To<select id="contact"><option value="">Hiring team (no contact)</option></select></label>
+  </div>
+  <label class="f" style="margin-top:10px">Anything to mention (optional)<input type="text" id="instr" placeholder="e.g. I met their engineer at the NUS career fair; ask if the role is still open"></label>
+  <div class="row" style="margin-top:10px"><button class="primary" onclick="newDraft(this)">Write draft</button>
+    <span class="muted small" id="send-mode"></span></div>
+</div>
+
+<div style="display:grid;grid-template-columns:340px 1fr;gap:18px">
+  <div class="runlist" id="list"></div>
+  <div id="editor"><div class="panel empty">Select a draft on the left, or write a new one.</div></div>
+</div>
+
+<dialog id="confirm-dlg">
+  <h2>Send this email?</h2>
+  <div class="kv" id="confirm-body" style="margin:10px 0 16px"></div>
+  <p class="muted small">It will be sent from your email account right away. This can't be undone.</p>
+  <div class="row" style="justify-content:flex-end">
+    <button onclick="document.getElementById('confirm-dlg').close()">Cancel</button>
+    <button class="ok" id="confirm-send">Yes, send it</button>
+  </div>
+</dialog>
+
+<script>
+const params = new URLSearchParams(location.search);
+let sel = parseInt(location.hash.slice(1)) || null, cur = null, status = {};
+const ST = { draft: ['kw', 'Draft'], sent: ['ok', 'Sent'], failed: ['bad', 'Failed'], opened_in_mail_app: ['warn', 'Opened in Gmail'] };
+
+async function init() {
+  status = await api('/api/outreach/status');
+  document.getElementById('send-mode').innerHTML = status.smtp_configured
+    ? `Send button sends from <b>${esc(status.smtp_user)}</b>.`
+    : 'In-app sending is off, so you send approved drafts from Gmail (one click). To send from here, add SMTP details to .env.';
+  const data = await api('/api/jobs?show_expired=true&show_oot=true&sort=posted');
+  const js = document.getElementById('job');
+  js.innerHTML = data.jobs.map(j => `<option value="${j.id}">${esc(j.company)} — ${esc(j.title)}</option>`).join('');
+  if (params.get('job')) js.value = params.get('job');
+  js.onchange = loadContacts;
+  await loadContacts();
+  loadList();
+}
+
+async function loadContacts() {
+  const id = document.getElementById('job').value;
+  const cs = id ? await api('/api/contacts?job_id=' + id) : [];
+  document.getElementById('contact').innerHTML = '<option value="">Hiring team (no contact)</option>' +
+    cs.map(c => `<option value="${c.id}">${esc(c.name || c.email || 'Contact')}${c.title ? ' · ' + esc(c.title.slice(0, 40)) : ''}${c.email ? '' : ' (no email)'}</option>`).join('');
+}
+
+async function loadList() {
+  const list = await api('/api/emails');
+  if (!sel && list.length) sel = list[0].id;
+  document.getElementById('list').innerHTML = list.length ? list.map(e => {
+    const [c, l] = ST[e.status] || ['est', e.status];
+    return `<div class="run ${e.id === sel ? 'sel' : ''}" onclick="pick(${e.id})">
+      <div class="row"><b class="grow">${esc(e.company || '')}</b><span class="pill ${c}">${l}</span></div>
+      <div class="small">${esc(e.subject || '(no subject)')}</div>
+      <div class="muted small">To ${esc(e.to_name || e.to_email || '—')} · ${fmtTime(e.updated_at)}</div></div>`;
+  }).join('') : '<div class="panel empty">No emails yet.</div>';
+  if (sel) loadEditor();
+}
+function pick(id) { sel = id; location.hash = id; loadList(); }
+
+async function loadEditor() {
+  cur = await api('/api/emails/' + sel);
+  const sent = cur.status === 'sent';
+  const [c, l] = ST[cur.status] || ['est', cur.status];
+  document.getElementById('editor').innerHTML = `<div class="panel">
+    <div class="row"><div class="grow"><div class="muted small">${esc(cur.company || '')} · ${esc(cur.job_title || '')}</div></div>
+      <span class="pill ${c}">${l}</span></div>
+    ${cur.error && cur.status === 'failed' ? `<div class="callout" style="margin-top:10px">${esc(cur.error)}</div>` : ''}
+    ${sent ? `<div class="callout info" style="margin-top:10px">Sent ${fmtTime(cur.sent_at)} SGT.</div>` : ''}
+    <div class="grid2" style="margin-top:10px">
+      <label class="f">To (email)<input type="email" id="e-to" value="${esc(cur.to_email || '')}" ${sent ? 'disabled' : ''}></label>
+      <label class="f">Recipient name<input type="text" id="e-name" value="${esc(cur.to_name || '')}" ${sent ? 'disabled' : ''}></label>
+    </div>
+    <label class="f" style="margin-top:10px">Subject<input type="text" id="e-subj" value="${esc(cur.subject || '')}" ${sent ? 'disabled' : ''}></label>
+    <label class="f" style="margin-top:10px">Message<textarea id="e-body" style="min-height:320px;line-height:1.6" ${sent ? 'disabled' : ''}>${esc(cur.body || '')}</textarea></label>
+    <div class="row" style="margin-top:8px"><span class="muted small" id="wc"></span></div>
+    ${sent ? '' : `
+    <label class="chk" style="margin-top:8px" title="${status.smtp_configured ? '' : 'Only when sending from the app. In Gmail, attach it yourself.'}">
+      <input type="checkbox" id="e-attach" ${cur.attach_resume ? 'checked' : ''}> Attach my resume (tailored PDF for this posting if there is one)</label>
+    <div class="row" style="margin-top:14px">
+      <button onclick="save(this)">Save edits</button>
+      ${status.smtp_configured ? `<button class="ok" onclick="askSend()">Send…</button>` : ''}
+      <button onclick="openGmail()">Open in Gmail ↗</button>
+      <a class="btn" href="${esc(cur.mailto_url)}">Open in mail app</a>
+      <div class="grow"></div>
+      <button class="sm" onclick="markSent()">I sent it myself</button>
+      <button class="sm danger" onclick="delEmail()">Delete</button>
+    </div>`}
+  </div>`;
+  const b = document.getElementById('e-body');
+  const wc = () => document.getElementById('wc').textContent = `${(b.value.match(/\S+/g) || []).length} words`;
+  b.addEventListener('input', wc); wc();
+}
+
+function formBody() {
+  return { to_email: document.getElementById('e-to').value.trim(), to_name: document.getElementById('e-name').value.trim(),
+           subject: document.getElementById('e-subj').value, body: document.getElementById('e-body').value,
+           attach_resume: document.getElementById('e-attach') ? document.getElementById('e-attach').checked : false };
+}
+async function save(btn) {
+  const go = async () => { cur = await api('/api/emails/' + sel, { method: 'PUT', body: formBody() }); toast('Saved'); loadList(); };
+  return btn ? busy(btn, go) : go();
+}
+async function askSend() {
+  await save();
+  if (!cur.to_email) return toast('Add the recipient email first', true);
+  document.getElementById('confirm-body').innerHTML = `<div>To</div><div>${esc(cur.to_name ? cur.to_name + ' <' + cur.to_email + '>' : cur.to_email)}</div>
+    <div>Subject</div><div>${esc(cur.subject)}</div><div>Attachment</div><div>${cur.attach_resume ? 'Your resume (PDF)' : 'None'}</div>`;
+  const d = document.getElementById('confirm-dlg');
+  document.getElementById('confirm-send').onclick = async (ev) => {
+    await busy(ev.target, async () => {
+      await api(`/api/emails/${sel}/send`, { method: 'POST', body: { confirm: true } });
+      d.close(); toast('Email sent'); loadList();
+    });
+  };
+  d.showModal();
+}
+async function openGmail() {
+  await save();
+  window.open(cur.gmail_url, '_blank', 'noopener');
+  await api(`/api/emails/${sel}/status`, { method: 'POST', body: { status: 'opened_in_mail_app' } });
+  toast('Opened in Gmail. Review it there and press Send. Then click “I sent it myself”.');
+  loadList();
+}
+async function markSent() { await api(`/api/emails/${sel}/status`, { method: 'POST', body: { status: 'sent' } }); loadList(); }
+async function delEmail() { if (!confirm('Delete this email?')) return; await api('/api/emails/' + sel, { method: 'DELETE' }); sel = null; location.hash = ''; document.getElementById('editor').innerHTML = ''; loadList(); }
+async function newDraft(btn) {
+  await busy(btn, async () => {
+    toast('Writing a draft with Gemini…');
+    const c = document.getElementById('contact').value;
+    const e = await api('/api/emails/draft', { method: 'POST', body: { job_id: parseInt(document.getElementById('job').value),
+      contact_id: c ? parseInt(c) : null, instructions: document.getElementById('instr').value } });
+    sel = e.id; location.hash = e.id; loadList();
+  });
+}
+init();
+</script>
+{% endblock %}

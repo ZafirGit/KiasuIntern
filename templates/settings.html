@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}Settings · Internship Hub{% endblock %}
+{% block content %}
+<div class="page-head"><div class="grow"><h1>Settings</h1><div class="sub">Keywords, timeframe, sources, schedule and agent behaviour</div></div>
+  <button class="primary" onclick="save(this)">Save all settings</button></div>
+
+<div class="grid2">
+  <div>
+    <div class="panel">
+      <h2>What to look for</h2>
+      <label class="f">Keywords (one per line). A posting matches when its title contains every word of a keyword, e.g.
+        “data engineer intern” matches “Data Engineering Intern, Summer 2027”.
+        <textarea id="keywords" class="code" style="min-height:220px"></textarea></label>
+      <div class="grid2" style="margin-top:10px">
+        <label class="f">Words that mean “internship”<textarea id="intern_terms" class="code"></textarea></label>
+        <label class="f">Exclude titles containing<textarea id="exclude_keywords" class="code"></textarea></label>
+      </div>
+      <label class="f" style="margin-top:10px">Locations to keep (a posting is kept only if its location mentions one of these)<textarea id="locations" class="code" style="min-height:60px"></textarea></label>
+      <p class="muted small">Saving re-checks every stored posting against the new keywords. To find postings that were skipped
+        under the old keywords, run a scrape afterwards.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Timeframe</h2>
+      <div class="grid3">
+        <label class="f">Posted within (days)<input type="number" id="posted_within_days" min="0"></label>
+        <label class="f">Internship start from<input type="date" id="start_window_from"></label>
+        <label class="f">Internship start to<input type="date" id="start_window_to"></label>
+      </div>
+      <p class="muted small">Older postings, or internships starting outside this window, are highlighted amber. Closed postings and passed
+        deadlines are highlighted red. Nothing is hidden unless you untick the filters on the Postings page.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Daily scrape</h2>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="daily_scrape_enabled"> Scrape every morning at</label>
+        <input type="time" id="daily_scrape_time">
+        <span class="muted small" id="next-run"></span>
+      </div>
+      <p class="muted small">Runs while the app is open. If your laptop was off at that time, it catches up a few seconds after you open
+        the app. The setup guide shows how to start the app automatically when you log in.</p>
+      <h3>Recent scrapes</h3>
+      <div id="history" class="small"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <h2>Sources</h2>
+      <div id="sources"></div>
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="auto_discover_companies"> Auto-add companies found in the internship lists</label>
+      <label class="f" style="margin-top:6px">Max auto-added companies per job board<input type="number" id="max_discovered_per_ats" style="width:120px"></label>
+      <h3>Company job boards to check</h3>
+      <p class="muted small" style="margin-top:0">Board names as they appear in the job-board URL, one per line (for example
+        <code>stripe</code> from boards.greenhouse.io/stripe). Add companies that hire interns in Singapore. Only their Singapore roles are kept.</p>
+      <div class="grid2" id="companies"></div>
+      <div class="muted small" id="discovered"></div>
+      <div class="row" style="margin-top:8px"><button class="sm" onclick="saveCompanies(this)">Save company lists</button></div>
+    </div>
+
+    <div class="panel">
+      <h2>AI, web search and email (from your .env file)</h2>
+      <div id="env-status" class="small"></div>
+      <p class="muted small">Keys are read only from <code>.env</code> in the app folder (<span id="env-path"></span>), never from
+        this page. Open it in Notepad, edit, save, then restart the app.</p>
+      <input type="hidden" id="model">
+    </div>
+
+    <div class="panel">
+      <h2>Agents</h2>
+      <label class="chk"><input type="checkbox" id="auto_submit"> Auto-submit when nothing is left for me to check (off = always stop for my review)</label><br>
+      <label class="chk"><input type="checkbox" id="use_ai_for_unknown_fields"> Use the AI for questions my profile doesn't cover</label><br>
+      <label class="chk"><input type="checkbox" id="headless"> Hide the browser window (not recommended: you can't watch or help)</label>
+      <label class="f" style="margin-top:10px">Browser<select id="browser_channel">
+        <option value="">Built-in Chromium (default)</option><option value="msedge">Microsoft Edge</option><option value="chrome">Google Chrome</option></select></label>
+      <h3>Always ask me for these (never auto-filled)</h3>
+      <div id="sensitive"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let S;
+const SOURCE_INFO = {
+  simplify: 'Internship lists on GitHub (SimplifyJobs). Mostly US, so few Singapore roles, but it also finds company job boards to check.',
+  greenhouse: 'Greenhouse job boards of the companies below (public API).',
+  lever: 'Lever job boards (public API).',
+  ashby: 'Ashby job boards (public API).',
+  smartrecruiters: 'SmartRecruiters job boards (public API).',
+  mycareersfuture: 'MyCareersFuture, the Singapore government job portal. The main source for local roles.',
+};
+const SENS_INFO = {
+  address: 'Home address and postal code', government_id: 'NRIC / FIN / passport / other ID numbers', date_of_birth: 'Date of birth',
+  demographics: 'Gender, race, religion, disability, veteran status', financial: 'Bank and card details, salary history',
+  credentials: 'Passwords and security questions (always left for you in the browser)', salary_expectation: 'Expected salary / allowance',
+  work_authorization: 'Visa, citizenship and work authorisation questions',
+};
+const LIST_KEYS = ['keywords', 'intern_terms', 'exclude_keywords', 'locations'];
+const SCALAR = ['posted_within_days', 'start_window_from', 'start_window_to', 'daily_scrape_time', 'model', 'browser_channel', 'max_discovered_per_ats'];
+const BOOLS = ['daily_scrape_enabled', 'auto_discover_companies', 'auto_submit', 'use_ai_for_unknown_fields', 'headless'];
+
+async function load() {
+  const r = await api('/api/settings');
+  S = r.settings;
+  LIST_KEYS.forEach(k => document.getElementById(k).value = (S[k] || []).join('\n'));
+  SCALAR.forEach(k => document.getElementById(k).value = S[k] ?? '');
+  BOOLS.forEach(k => document.getElementById(k).checked = !!S[k]);
+  document.getElementById('sources').innerHTML = Object.keys(SOURCE_INFO).map(k => `<label class="chk" style="display:flex;margin:4px 0">
+    <input type="checkbox" data-src="${k}" ${S.sources[k] ? 'checked' : ''}> <b>${k}</b> <span class="muted small">${SOURCE_INFO[k]}</span></label>`).join('');
+  document.getElementById('sensitive').innerHTML = Object.keys(SENS_INFO).map(k => `<label class="chk" style="display:flex;margin:4px 0">
+    <input type="checkbox" data-sens="${k}" ${S.sensitive_categories[k] ? 'checked' : ''} ${k === 'credentials' ? 'disabled' : ''}> ${SENS_INFO[k]}</label>`).join('');
+  document.getElementById('companies').innerHTML = Object.keys(r.companies).map(k => `<label class="f">${k}
+    <textarea data-ats="${k}" class="code" style="min-height:120px">${esc(r.companies[k].join('\n'))}</textarea></label>`).join('');
+  const d = r.discovered || {};
+  const dn = Object.entries(d).map(([k, v]) => `${k}: ${v.length}`).join(', ');
+  document.getElementById('discovered').textContent = dn ? `Auto-discovered at last scrape: ${dn}` : '';
+  document.getElementById('env-path').textContent = r.env_file;
+  const ok = t => `<span class="pill ok">${t}</span>`, warn = t => `<span class="pill warn">${t}</span>`;
+  const ai = r.ai || {};
+  document.getElementById('env-status').innerHTML = `<div class="kv" style="grid-template-columns:150px 1fr">
+    <div>AI</div><div>${ai.ready ? ok((ai.provider === 'gemini' ? 'Gemini' : 'Claude') + ' · ' + esc(ai.model)) + (ai.fallbacks && ai.fallbacks.length ? `<div class="muted small">Falls back to ${esc(ai.fallbacks.join(', '))} if the free quota runs out</div>` : '')
+      : warn(r.env_file_exists ? 'GEMINI_API_KEY is empty in .env' : 'No .env file yet: copy .env.example to .env')}</div>
+    <div>Recruiter web search</div><div>${r.search_provider ? ok(r.search_provider === 'tavily' ? 'Tavily' : 'Brave') : warn('Off (optional: TAVILY_API_KEY)')}</div>
+    <div>Send email from app</div><div>${r.smtp_configured ? ok('SMTP ready') : warn('Off (optional: SMTP_USER / SMTP_PASSWORD). You can still open drafts in Gmail.')}</div>
+  </div>`;
+  const st = await api('/api/scrape');
+  document.getElementById('next-run').textContent = st.next_run ? 'Next run: ' + fmtTime(st.next_run) : '';
+  document.getElementById('history').innerHTML = st.history.length ? '<table><tr><th>Started</th><th>Trigger</th><th>Status</th><th>New</th><th>Errors</th></tr>' +
+    st.history.map(h => { const s = h.summary ? JSON.parse(h.summary) : {}; const errs = Object.entries(s.sources || {}).map(([k, v]) => v.errors.length ? `${k}: ${v.errors.length}` : '').filter(Boolean).join(', ');
+      return `<tr><td>${fmtTime(h.started_at)}</td><td>${h.trigger}</td><td>${h.status}</td><td>${s.new ?? ''}</td><td title="${esc(JSON.stringify(Object.fromEntries(Object.entries(s.sources || {}).map(([k, v]) => [k, v.errors.slice(0, 5)]))))}">${errs}</td></tr>`; }).join('') + '</table>'
+    : '<span class="muted">No scrapes yet.</span>';
+}
+
+async function save(btn) {
+  const body = {};
+  LIST_KEYS.forEach(k => body[k] = lines(document.getElementById(k).value));
+  SCALAR.forEach(k => body[k] = document.getElementById(k).value);
+  body.posted_within_days = parseInt(body.posted_within_days || '0');
+  body.max_discovered_per_ats = parseInt(body.max_discovered_per_ats || '150');
+  BOOLS.forEach(k => body[k] = document.getElementById(k).checked);
+  body.sources = {}; document.querySelectorAll('[data-src]').forEach(el => body.sources[el.dataset.src] = el.checked);
+  body.sensitive_categories = {}; document.querySelectorAll('[data-sens]').forEach(el => body.sensitive_categories[el.dataset.sens] = el.checked);
+  body.sensitive_categories.credentials = true;
+  await busy(btn, async () => { await api('/api/settings', { method: 'POST', body }); toast('Settings saved'); load(); });
+}
+
+async function saveCompanies(btn) {
+  const body = {}; document.querySelectorAll('[data-ats]').forEach(el => body[el.dataset.ats] = lines(el.value));
+  await busy(btn, async () => { await api('/api/companies', { method: 'POST', body }); toast('Company lists saved'); });
+}
+load();
+</script>
+{% endblock %}
