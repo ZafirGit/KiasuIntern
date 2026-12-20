@@ -44,7 +44,7 @@ SEED_COMPANIES = {
         "careers.sats.com.sg", "careers.singaporeair.com", "careers.smrt.com.sg", "careers.starhub.com",
         "careers.stengg.com", "groupcareers.singtel.com", "seagatecareers.com",
     ],
-    "workable": ["redairship"],
+    "workable": ["redairship", "youtrip"],
 }
 
 # Names shown for career sites whose pages don't say the company's name clearly.
@@ -55,7 +55,7 @@ DISPLAY_NAMES = {
     "groupcareers.singtel.com": "Singtel", "seagatecareers.com": "Seagate",
     "csit": "CSIT", "shopback-2": "ShopBack", "crypto": "Crypto.com", "ninjavan": "Ninja Van", "mistral.ai": "Mistral AI",
     "openai": "OpenAI", "elevenlabs": "ElevenLabs", "hoyoverse": "HoYoverse", "k-id": "k-ID", "langchain": "LangChain",
-    "uipath": "UiPath", "flagright.com": "Flagright", "sonarsource": "Sonar",
+    "uipath": "UiPath", "youtrip": "YouTrip", "flagright.com": "Flagright", "sonarsource": "Sonar",
     "intel": "Intel", "micron": "Micron", "nvidia": "NVIDIA", "ocbc": "OCBC", "rakuten": "Rakuten Asia", "razer": "Razer",
     "redhat": "Red Hat", "salesforce": "Salesforce", "visa": "Visa",
 }
