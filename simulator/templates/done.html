@@ -1,0 +1,15 @@
+{% extends "_flow.html" %}
+{% block inner %}
+  <div class="donebox">
+    <div class="tick">✓</div>
+    {% if fl.entry == 'modal' %}
+      <h2>Your application was sent to {{ fl.company }}</h2>
+      <p>You can keep track of it under My Jobs.</p>
+      <a class="btn-pri" href="/p/{{ fl.slug }}">Done</a>
+    {% else %}
+      <h2>Thank you for applying!</h2>
+      <p>We have received your application for {{ fl.role }} and will be in touch.</p>
+    {% endif %}
+    <p class="hint">Practice application #{{ a.id }}. See what the form received at <a href="/admin/{{ a.id }}" target="_top">Admin</a>.</p>
+  </div>
+{% endblock %}

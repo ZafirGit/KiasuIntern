@@ -1,0 +1,122 @@
+{# Form field markup. Each flow's fields use the label style and widget type set in flows.py. #}
+{% macro label_text(x) %}{{ x.label }}{% if x.required %}<span class="req" aria-hidden="true"> *</span>{% endif %}{% endmacro %}
+
+{% macro attrs(x, errors) -%}
+id="f_{{ x.name }}" name="{{ x.name }}"{% if x.required %} aria-required="true"{% endif %}
+{%- if errors.get(x.name) %} aria-invalid="true" aria-describedby="e_{{ x.name }}"{% endif %}
+{%- if x.placeholder %} placeholder="{{ x.placeholder }}"{% endif %}
+{%- endmacro %}
+
+{% macro error(x, errors) %}{% if errors.get(x.name) %}<div class="error" id="e_{{ x.name }}" role="alert">{{ errors[x.name] }}</div>{% endif %}{% endmacro %}
+
+{% macro textish(x, v, errors) -%}
+{% set t = x.type %}
+{% if t == 'textarea' %}<textarea {{ attrs(x, errors) }} rows="5">{{ v or '' }}</textarea>
+{% else %}<input type="{{ t if t in ['email','tel','url','number','date','password'] else 'text' }}" {{ attrs(x, errors) }} value="{{ v or '' }}"
+  {%- if t == 'email' %} autocomplete="off"{% endif %}>{% endif %}
+{%- endmacro %}
+
+{% macro field(x, vals, errors, a) %}
+{% set v = vals.get(x.name) %}
+{% set t = x.type %}
+{% set st = x.get('style', 'for') %}
+<div class="fld t-{{ t }}{% if errors.get(x.name) %} has-error{% endif %}">
+{% if t in ['text','email','tel','url','number','date','textarea','password'] %}
+  {% if st == 'wrap' %}
+    <label class="wrapl"><span class="field-label">{{ label_text(x) }}</span>{{ textish(x, v, errors) }}</label>
+  {% elif st == 'aria' %}
+    <div class="field-label" id="l_{{ x.name }}">{{ label_text(x) }}</div>
+    {{ textish(x, v, errors) | replace('id="f_' ~ x.name ~ '"', 'id="f_' ~ x.name ~ '" aria-labelledby="l_' ~ x.name ~ '"') | safe }}
+  {% elif st == 'placeholder' %}
+    <div class="title">{{ x.label }}{% if x.required %} *{% endif %}</div>{{ textish(x, v, errors) }}
+  {% else %}
+    <label for="f_{{ x.name }}" class="field-label">{{ label_text(x) }}</label>{{ textish(x, v, errors) }}
+  {% endif %}
+
+{% elif t == 'select' %}
+  <label for="f_{{ x.name }}" class="field-label">{{ label_text(x) }}</label>
+  <select {{ attrs(x, errors) }}><option value="">Select…</option>
+    {% for o in x.options %}<option value="{{ o }}"{% if v == o %} selected{% endif %}>{{ o }}</option>{% endfor %}
+  </select>
+
+{% elif t == 'combobox' %}
+  <label for="f_{{ x.name }}" class="field-label">{{ label_text(x) }}</label>
+  <div class="cbx">
+    <input type="text" {{ attrs(x, errors) }} value="{{ v or '' }}" role="combobox" aria-autocomplete="list" aria-expanded="false"
+           aria-controls="lb_{{ x.name }}" autocomplete="off" placeholder="Search">
+    <ul class="lb" role="listbox" id="lb_{{ x.name }}" hidden>
+      {% for o in x.options %}<li role="option" data-v="{{ o }}">{{ o }}</li>{% endfor %}
+    </ul>
+  </div>
+
+{% elif t == 'dropdown' %}
+  <div class="field-label" id="l_{{ x.name }}">{{ label_text(x) }}</div>
+  <div class="dd-wrap">
+    <input type="hidden" name="{{ x.name }}" value="{{ v or '' }}">
+    <button type="button" class="dd" id="dd_{{ x.name }}" aria-haspopup="listbox" aria-expanded="false"
+            aria-labelledby="l_{{ x.name }} dd_{{ x.name }}"{% if errors.get(x.name) %} aria-invalid="true"{% endif %}>{{ v or 'Select One' }}</button>
+    <ul class="lb" role="listbox" hidden>
+      {% for o in x.options %}<li role="option" data-v="{{ o }}">{{ o }}</li>{% endfor %}
+    </ul>
+  </div>
+
+{% elif t in ['radio', 'checkboxes'] %}
+  <fieldset{% if errors.get(x.name) %} aria-invalid="true"{% endif %}>
+    <legend class="field-label">{{ label_text(x) }}</legend>
+    {% set chosen = v if v is iterable and v is not string else [v] %}
+    {% for o in x.options %}
+      <label class="opt"><input type="{{ 'radio' if t == 'radio' else 'checkbox' }}" name="{{ x.name }}" value="{{ o }}"
+        {%- if x.required and t == 'radio' %} aria-required="true"{% endif %}{% if o in chosen %} checked{% endif %}> {{ o }}</label>
+    {% endfor %}
+  </fieldset>
+
+{% elif t == 'consent' %}
+  <label class="opt consent"><input type="checkbox" id="f_{{ x.name }}" name="{{ x.name }}" value="yes"
+    {%- if x.required %} aria-required="true"{% endif %}{% if v %} checked{% endif %}> {{ label_text(x) }}</label>
+
+{% elif t == 'yesno' %}
+  <div class="field-label" id="l_{{ x.name }}">{{ label_text(x) }}</div>
+  <input type="hidden" name="{{ x.name }}" value="{{ v or '' }}">
+  <div class="yn" role="group" aria-labelledby="l_{{ x.name }}">
+    {% for o in ['Yes', 'No'] %}<button type="button" data-v="{{ o }}" aria-pressed="{{ 'true' if v == o else 'false' }}">{{ o }}</button>{% endfor %}
+  </div>
+
+{% elif t == 'file' %}
+  {% set have = a.files.get(x.name) %}
+  {% set up = x.get('upload', 'plain') %}
+  {% if up == 'plain' %}
+    <label for="f_{{ x.name }}" class="field-label">{{ label_text(x) }}</label>
+    <input type="file" {{ attrs(x, errors) }} accept=".pdf,.doc,.docx">
+  {% else %}
+    <div class="field-label">{{ label_text(x) }}</div>
+    <div class="{{ 'drop' if up == 'drop' else 'filebox' }}">
+      {% if up == 'drop' %}<span>Drop file here or</span> <button type="button" class="pick" data-for="f_{{ x.name }}">Select files</button>
+      {% else %}<button type="button" class="pick" data-for="f_{{ x.name }}">Attach</button>{% endif %}
+      <input type="file" {{ attrs(x, errors) }} accept=".pdf,.doc,.docx" style="display:none">
+    </div>
+  {% endif %}
+  <div class="fname" data-for="f_{{ x.name }}">{% if have %}Attached: {{ have.filename }}{% endif %}</div>
+{% endif %}
+{% if x.note %}<div class="hint">{{ x.note }}</div>{% endif %}
+{{ error(x, errors) }}
+</div>
+{% endmacro %}
+
+{% macro section(s, vals, errors, a, blocks, filled) %}
+<section class="sec">
+  <h2>{{ s.title }}</h2>
+  {% if s.note %}<p class="hint">{{ s.note }}</p>{% endif %}
+  {% for b in blocks(s) %}
+    {% if b.field %}{{ field(b.field, vals, errors, a) }}
+    {% else %}
+      {% set open = b.fields | map(attribute='name') | select('in', filled) | list %}
+      <div class="addsec">
+        <div class="addhead"><span>{{ b.group }}</span><button type="button" class="add"{% if open %} hidden{% endif %}>Add</button></div>
+        <div class="addbody"{% if not open %} hidden{% endif %}>
+          {% for x in b.fields %}{{ field(x, vals, errors, a) }}{% endfor %}
+        </div>
+      </div>
+    {% endif %}
+  {% endfor %}
+</section>
+{% endmacro %}

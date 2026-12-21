@@ -1,0 +1,50 @@
+{% extends "shell.html" %}
+{% block content %}
+<div class="page-head">
+  <div class="grow">
+    <h1>Practice application sites</h1>
+    <div class="sub">Each made-up company's form is built like a real application site. Send an agent to one, then check what it typed on
+      the <a href="/admin">Admin</a> page.</div>
+  </div>
+</div>
+
+<div class="callout info" id="kiasu-status">Checking whether KiasuIntern is running…</div>
+
+<div class="flows">
+{% for slug, fl in flows.items() %}
+  <div class="panel flow" data-slug="{{ slug }}">
+    <div class="row">
+      <div class="grow">
+        <div class="muted small">{{ fl.name }}</div>
+        <h2 style="margin:2px 0 0">{{ fl.company }} · {{ fl.role }}</h2>
+      </div>
+      {% if last.get(slug) %}
+        <a class="pill {{ 'ok' if last[slug].status == 'submitted' else 'warn' }}" href="/admin/{{ last[slug].id }}">
+          Last try: {{ 'submitted' if last[slug].status == 'submitted' else 'not submitted' }}</a>
+      {% endif %}
+    </div>
+    <ul class="tests">{% for t in fl.tests %}<li>{{ t }}</li>{% endfor %}</ul>
+    <div class="row">
+      {% if fl.captcha_option %}<label class="chk"><input type="checkbox" class="cap"> Add a CAPTCHA</label>{% endif %}
+      {% if fl.login %}<label class="chk"><input type="checkbox" class="nologin"> Skip the sign-in page</label>{% endif %}
+      <a class="btn sm" data-link href="/p/{{ slug }}" target="_blank">Open the posting ↗</a>
+      <button class="sm" data-copy>Copy link</button>
+      <button class="sm primary" data-send>Send the agent here</button>
+    </div>
+    <div class="small result"></div>
+  </div>
+{% endfor %}
+</div>
+
+<div class="panel">
+  <h2>How to use it</h2>
+  <ol class="small" style="margin:0;padding-left:18px;line-height:1.8">
+    <li>Start KiasuIntern as usual, and fill in your <a href="{{ kiasu }}/profile" target="_blank">Profile</a> there.</li>
+    <li>Press <b>Send the agent here</b> on a flow. Or copy its link and paste it on KiasuIntern's Agents page.</li>
+    <li>Watch the agent's browser window, and answer its questions on <a href="{{ kiasu }}/agents" target="_blank">Agents</a>.
+      Use made-up answers for sensitive questions.</li>
+    <li>Open <a href="/admin">Admin</a> to see what every field received, compared with your profile. The form saves as it is filled,
+      so Admin shows the answers even before anyone presses Submit.</li>
+  </ol>
+</div>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% macro apply_button(fl, start) %}
+  {% set label = fl.apply_label or 'Apply' %}
+  {% if fl.entry == 'choice' %}<button type="button" class="btn-apply" data-open="choice">{{ label }}</button>
+  {% elif fl.entry == 'newtab' %}<a class="btn-apply" href="{{ start }}" target="_blank">{{ label }}</a>
+  {% elif fl.entry == 'embed' %}<a class="btn-apply" href="#app">{{ label }}</a>
+  {% else %}<a class="btn-apply" href="{{ start }}">{{ label }}</a>{% endif %}
+{% endmacro %}
+{% set start = start or ('/apply/' ~ fl.slug ~ '/start') %}
+<article class="posting">
+  {% if fl.skin == 'ab' %}<nav class="tabs"><a class="on" href="/p/{{ fl.slug }}">Overview</a><a href="{{ start }}">Application</a></nav>{% endif %}
+  <div class="phead">
+    <div>
+      <h1>{{ fl.role }}</h1>
+      <div class="pmeta">{{ fl.company }} · Singapore · Internship · 12 May 2027 – 15 Aug 2027 · Posted 18 Dec 2026, 10:05 am SGT</div>
+    </div>
+    {{ apply_button(fl, start) }}
+  </div>
+  <div class="jd">
+    <h3>About the role</h3>
+    <p>Join a small team in Singapore for a 14-week internship. You will ship real features, pair with engineers and present your
+      work at the end of the internship.</p>
+    <h3>What you will do</h3>
+    <ul><li>Build and test features with the team</li><li>Write clear documentation</li><li>Take part in code reviews and planning</li></ul>
+    <h3>Requirements</h3>
+    <ul><li>Currently studying at a university or polytechnic</li><li>Comfortable with at least one programming language</li>
+      <li>Available full-time from 12 May 2027 to 15 Aug 2027</li></ul>
+  </div>
+  {% if frame %}
+    <div id="app" class="embed-box"><h2>Apply for this job</h2>
+      <iframe src="{{ frame }}" title="Application form" class="app-frame"></iframe></div>
+  {% else %}
+    <div class="pfoot">{{ apply_button(fl, start) }}</div>
+  {% endif %}
+</article>
+{% if fl.entry == 'choice' %}
+<dialog id="choice" class="choice">
+  <h2>Start Your Application</h2>
+  <a class="btn-sec" href="{{ start }}">Autofill with Resume</a>
+  <a class="btn-pri" href="{{ start }}">Apply Manually</a>
+  <a class="btn-sec" href="{{ start }}">Use My Last Application</a>
+  <button type="button" class="x" data-close aria-label="Close">×</button>
+</dialog>
+{% endif %}

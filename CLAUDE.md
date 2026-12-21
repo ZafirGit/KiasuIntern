@@ -46,6 +46,11 @@ Environment overrides:
 
 To check the agents safely, send one to the demo form `http://127.0.0.1:8765/demo/posting.html` (served from `tests/mock_site/`). Never test against a real company's application.
 
+The simulator is a separate app for harder agent tests: `.venv\Scripts\python -m simulator.run` (or `start_simulator.bat`), at http://127.0.0.1:8770.
+- It has seven made-up companies whose forms follow Workday, Greenhouse, Lever, Ashby, SmartRecruiters, SuccessFactors and LinkedIn Easy Apply (flows are data in `simulator/flows.py`). Admin compares every field with the KiasuIntern profile from `/api/profile`.
+- It stores only the length of sensitive answers, never the value (rule 7). Data goes in `simulator/data` (`SIM_DATA_DIR` overrides it); `SIM_PORT` sets the port and `IHUB_PORT` points it at KiasuIntern.
+- Never copy a real site's branding or a real company's name into a flow.
+
 Windows auto-start: `scripts\autostart_windows.bat` creates a Task Scheduler entry ("KiasuIntern") that runs `pythonw run.py --no-browser` at logon. The log goes to `data\server.log`. The `.bat` files must keep CRLF line endings.
 
 ## Layout
@@ -71,6 +76,7 @@ app/
 templates/         Jinja pages: jobs, job, applications, agents, contacts, emails, profile, settings, base
 static/            app.js (API helpers, SGT date formatting), app.css
 tests/             test_core.py, test_tracker.py (Gmail and web pages are faked) and mock_site/ (demo posting + application form)
+simulator/         separate practice app: app.py (FastAPI, port 8770), flows.py (the flows), templates/, static/
 scripts/           Windows/macOS auto-start and scheduled-scrape helpers
 data/              runtime only (db, uploads, outputs, screenshots, browser profiles); gitignored
 .env               secrets; gitignored; template in .env.example
@@ -125,4 +131,4 @@ The app was built in a sandbox whose network blocked these services, so they hav
 - Tavily/Brave web search, and fetching real company websites in `app/contacts.py`.
 - SMTP sending through Gmail with an app password (`app/outreach.py`).
 - Windows scripts: `setup_windows.bat`, `start_windows.bat` and the auto-start Task Scheduler script. (The app, the agents on the demo form and the notifications do run on Windows.)
-- Agents on real ATS sites (Workday, Greenhouse, Lever, etc.). They were only exercised on `tests/mock_site`.
+- Agents on real ATS sites (Workday, Greenhouse, Lever, etc.). They were only exercised on `tests/mock_site` and the simulator's look-alike flows (21 Dec 2026: every flow reached Submit or stopped only for sign-in or a consent box).

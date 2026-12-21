@@ -1,0 +1,21 @@
+{% extends "site.html" %}
+{# Pages inside an application: shown in a pop-up over the posting for Easy Apply, as a page of their own otherwise. #}
+{% block body %}
+{% if fl.entry == 'modal' %}
+  {% set start = '/apply/' ~ fl.slug ~ '/start' %}
+  {% include "_posting_body.html" %}
+  <div class="modal-back">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt">
+      <div class="mhead"><h2 id="mt">Apply to {{ fl.company }}</h2><a class="x" href="/p/{{ fl.slug }}" aria-label="Dismiss">×</a></div>
+      {{ self.progress() }}
+      {{ self.inner() }}
+    </div>
+  </div>
+{% else %}
+  {% if not a.options.embed %}<div class="apphead"><div class="co">{{ fl.company }}</div><h1>{{ fl.role }}</h1></div>{% endif %}
+  <div class="appbox">
+    {% block progress %}{% endblock %}
+    {% block inner %}{% endblock %}
+  </div>
+{% endif %}
+{% endblock %}

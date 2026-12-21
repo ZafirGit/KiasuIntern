@@ -1,0 +1,41 @@
+{% extends "shell.html" %}
+{% block title %}Admin · Simulator{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="grow">
+    <h1>Admin</h1>
+    <div class="sub">Every practice application, newest first. Open one to see what each field received.</div>
+  </div>
+  {% if items %}
+  <form method="post" action="/admin/clear" onsubmit="return confirm('Delete every practice application and uploaded file? This cannot be undone.')">
+    <button class="sm danger">Delete all</button></form>
+  {% endif %}
+</div>
+
+<div class="panel">
+{% if items %}
+  <table>
+    <thead><tr><th>#</th><th>Flow</th><th>Started</th><th>Status</th><th>Fields filled</th><th></th></tr></thead>
+    <tbody>
+    {% for r in items %}
+      <tr>
+        <td>{{ r.id }}</td>
+        <td><b>{{ r.fl.company }}</b><div class="muted small">{{ r.fl.name }}</div></td>
+        <td class="small">{{ r.created_at | sgt }}</td>
+        <td>{% if r.status == 'submitted' %}<span class="pill ok">Submitted</span><div class="muted small">{{ r.submitted_at | sgt }}</div>
+            {% elif r.status == 'in_progress' %}<span class="pill warn">Not submitted</span>
+              <div class="muted small">{% if r.page >= r.pages %}On the review page{% else %}Reached page {{ r.page + 1 }} of {{ r.pages }}{% endif %}</div>
+            {% else %}<span class="pill">Opened only</span>{% endif %}</td>
+        <td>{{ r.filled }} of {{ r.total }}</td>
+        <td style="text-align:right"><a class="btn sm" href="/admin/{{ r.id }}">View</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% else %}
+  <div class="empty">No practice applications yet. Send an agent to a flow on the <a href="/">Flows</a> page.</div>
+{% endif %}
+{% if hidden %}<p class="muted small" style="margin:12px 0 0">{{ hidden }} opened without anything filled in are hidden.
+  <a href="/admin?all=1">Show them</a></p>{% elif show_all %}<p class="small" style="margin:12px 0 0"><a href="/admin">Hide the empty ones</a></p>{% endif %}
+</div>
+{% endblock %}
