@@ -32,6 +32,10 @@ EXTRACT_JS = r"""
         p = p.parentElement;
       }
     }
+    if (!t) {  // a short text element just before the field, e.g. <div>Graduation date</div><input placeholder="MM/YYYY">
+      const prev = el.previousElementSibling;
+      if (prev && !prev.querySelector('input, select, textarea') && textOf(prev).length < 200) t = textOf(prev);
+    }
     if (!t) t = clean(el.placeholder || el.getAttribute('title') || el.name || el.id);
     return t.slice(0, 400);
   };
@@ -110,6 +114,39 @@ EXTRACT_JS = r"""
     }
     g.value = g.value.join(', ');
   }
+  // Answers given by pressing one of a few buttons (Yes / No), as on Ashby: kind "buttons".
+  for (const grp of document.querySelectorAll('[role="group"], [role="radiogroup"]')) {
+    if (grp.querySelector('input:not([type=hidden]), select, textarea')) continue;
+    const bs = Array.from(grp.querySelectorAll('button, [role="button"], [role="radio"]')).filter(visible);
+    if (bs.length < 2 || bs.length > 8) continue;
+    if (!bs.every(b => b.hasAttribute('aria-pressed') || b.hasAttribute('aria-checked'))) continue;
+    const key = prefix + 'g' + (n++);
+    const options = bs.map((b, i) => { const id = key + '_' + i; b.setAttribute('data-ihub', id); return { id, label: textOf(b) }; });
+    const label = groupLabel(bs[0]);
+    const on = bs.find(b => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true');
+    out.push({ key, tag: 'select', kind: 'buttons', name: '', id: '', label, placeholder: '', autocomplete: '', accept: '',
+               required: /\*\s*$/.test(label) || grp.getAttribute('aria-required') === 'true', options,
+               value: on ? textOf(on) : '', combobox: false });
+  }
+  // Dropdowns that are buttons opening a list (Workday's "Select One"): kind "listbutton".
+  for (const b of document.querySelectorAll('button[aria-haspopup="listbox"], [role="button"][aria-haspopup="listbox"]')) {
+    if (!visible(b) || b.disabled || b.closest('header, nav, footer')) continue;
+    const key = prefix + (n++);
+    b.setAttribute('data-ihub', key);
+    const own = textOf(b);
+    let label = '';
+    const lb = b.getAttribute('aria-labelledby');
+    if (lb) label = clean(lb.split(/\s+/).filter(i => i !== b.id).map(i => textOf(document.getElementById(i))).join(' '));
+    if (!label || label === own) label = labelFor(b);
+    let list = b.getAttribute('aria-controls') && document.getElementById(b.getAttribute('aria-controls'));
+    if (!list && b.parentElement) list = b.parentElement.querySelector('[role="listbox"]');
+    const options = list ? Array.from(list.querySelectorAll('[role="option"]')).map(o => textOf(o)).filter(Boolean)
+                               .map(t => ({ id: t, label: t })) : [];
+    const unset = /^(select|choose|please select|--)/i.test(own) || !own;
+    out.push({ key, tag: 'select', kind: 'listbutton', name: '', id: b.id || '', label, placeholder: '', autocomplete: '',
+               accept: '', required: /\*\s*$/.test(label) || b.getAttribute('aria-required') === 'true', options,
+               value: unset ? '' : own, combobox: false });
+  }
   return out;
 }
 """
@@ -154,20 +191,21 @@ PROFILE_RULES: list[tuple[str, str]] = [
     (r"github", "github"),
     (r"portfolio|personal (web)?site|\bwebsite\b|other website|blog", "portfolio"),
     (r"(school|university|college|institution)( name)?", "school"),
-    (r"\bdegree\b|qualification|level of (study|education)", "degree"),
+    (r"\bdegree\b|qualification|level of (study|education)|education level", "degree"),
     (r"major|field of study|discipline|course of study|programme of study|area of study", "major"),
     (r"graduat", "graduation_date"),
     (r"\b(c?gpa|grade point|gpa)\b", "gpa"),
     (r"year of study|current year|class standing|academic year", "current_year_of_study"),
     (r"(earliest|available|availability|preferred) .*start|start date|when can you start", "earliest_start_date"),
-    (r"duration|how long|internship period|length of internship", "internship_duration"),
+    (r"duration|how long|how many (months|weeks)|internship period|length of internship", "internship_duration"),
     (r"how did you (hear|find|learn)|^source\b|referr(al|ed) source|where did you (hear|find)", "how_did_you_hear"),
-    (r"^(current )?(city|town)\b|city of residence", "city"),
+    (r"^(current )?(city|town)\b|city of residence|\(city\)|^location.{0,3}city", "city"),
     (r"^(current )?country|country of residence", "country"),
     (r"(current )?location", "location"),
 ]
 
-CONSENT_RE = re.compile(r"(i (agree|consent|acknowledge|certify|confirm|understand|accept)|privacy (policy|notice)|terms (of|and)|"
+CONSENT_RE = re.compile(r"(i (agree|consent|acknowledge|certify|confirm|understand|accept)|i have read|"
+                        r"privacy (policy|notice|statement)|terms (of|and)|"
                         r"data protection|pdpa|gdpr|consent)", re.I)
 
 
@@ -198,8 +236,13 @@ def profile_value(key: str, p: dict) -> str:
     return str(p.get(key, "") or "")
 
 
+def clean_label(label: str) -> str:
+    """A label without the required-field marker at the end ("Name *", "Full name✱")."""
+    return re.sub(r"[\s*✱]+$", "", label or "").strip()
+
+
 def map_to_profile(label: str, field: dict) -> str | None:
-    text = (label or "").lower().strip()
+    text = clean_label(label).lower()
     hint = f"{field.get('name','')} {field.get('id','')} {field.get('autocomplete','')}".lower()
     auto = field.get("autocomplete", "").lower()
     auto_map = {"given-name": "first_name", "family-name": "last_name", "email": "email", "tel": "phone",
@@ -222,6 +265,8 @@ def map_to_profile(label: str, field: dict) -> str | None:
 
 def file_purpose(label: str, field: dict, n_file_inputs: int) -> str | None:
     t = f"{label} {field.get('name','')} {field.get('id','')}".lower()
+    if re.search(r"autofill|auto-fill|parse|import", t):  # "Autofill from resume" boxes fill the form from a file
+        return None
     if re.search(r"cover", t):
         return "cover_letter"
     if re.search(r"resume|résumé|\bcv\b|curriculum", t):

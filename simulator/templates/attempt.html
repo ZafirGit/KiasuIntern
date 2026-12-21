@@ -1,0 +1,82 @@
+{% extends "shell.html" %}
+{% block title %}#{{ a.id }} {{ fl.company }} · Admin{% endblock %}
+{% block content %}
+{% set c = s.counts %}
+<div class="page-head">
+  <div class="grow">
+    <div class="muted small"><a href="/admin">Admin</a> / #{{ a.id }}</div>
+    <h1>{{ fl.company }} · {{ fl.name }}</h1>
+    <div class="sub">Started {{ a.created_at | sgt }}
+      {% if a.status == 'submitted' %} · <b style="color:var(--ok)">Submitted {{ a.submitted_at | sgt }}</b>
+      {% elif a.status == 'in_progress' %} · <b style="color:var(--warn)">Not submitted{% if a.page >= pages %}: on the review page{% else %}: reached page {{ a.page + 1 }} of {{ pages }}{% endif %}</b>{% endif %}</div>
+  </div>
+  <a class="btn sm" href="/apply/{{ fl.slug }}/{{ a.id }}/{{ 'done' if a.status == 'submitted' else ('review' if a.page >= pages else 'page/' ~ a.page) }}" target="_blank">Open the form ↗</a>
+  <form method="post" action="/admin/{{ a.id }}/delete" onsubmit="return confirm('Delete practice application #{{ a.id }} and its uploaded files?')">
+    <button class="sm danger">Delete</button></form>
+</div>
+
+{% if not prof %}
+<div class="callout">KiasuIntern isn't running, so the answers can't be compared with your profile. Start it and reload this page.</div>
+{% endif %}
+
+<div class="sumgrid">
+  <div class="stat"><div class="lbl">Fields filled</div><b>{{ c.filled }} <small>of {{ s.total }}</small></b></div>
+  <div class="stat s-ok"><div class="lbl">Match your profile</div><b>{{ c.ok }}</b>{% if c.close %}<div class="small muted">+ {{ c.close }} close</div>{% endif %}</div>
+  <div class="stat s-bad"><div class="lbl">Differ from your profile</div><b>{{ c.differs }}</b></div>
+  <div class="stat s-warn"><div class="lbl">Required but empty</div><b>{{ c.required_empty }}</b></div>
+  <div class="stat s-sens"><div class="lbl">Sensitive answers given</div><b>{{ c.sensitive_filled }}</b></div>
+</div>
+
+{% for sec in s.sections %}
+<div class="panel">
+  <h2>{{ sec.title }}</h2>
+  <table class="answers">
+    <thead><tr><th style="width:32%">Field</th><th>What the form received</th><th style="width:22%">Your profile</th><th style="width:150px">Check</th></tr></thead>
+    <tbody>
+    {% for r in sec.fields %}
+      {% set x, v = r.f, r.got %}
+      <tr class="{{ 'row-empty-req' if r.required_empty }}">
+        <td><b>{{ x.label }}</b>
+          <div class="tags">
+            {% if x.required %}<span class="pill">Required</span>{% endif %}
+            {% if x.hidden %}<span class="pill">Behind “Add”</span>{% endif %}
+            <span class="pill est">{{ x.type }}</span>
+          </div></td>
+        <td class="val">
+          {% if x.type == 'file' %}
+            {% if v %}<a href="/files/{{ a.id }}/{{ x.name }}">{{ v.filename }}</a> <span class="muted small">({{ (v.size / 1024) | round(1) }} KB)</span>{% else %}<span class="muted">—</span>{% endif %}
+          {% elif x.sensitive %}
+            {% if v and v.filled %}Filled · {{ v.length }} character{{ 's' if v.length != 1 }} <span class="muted small">(the value is never kept)</span>{% else %}<span class="muted">—</span>{% endif %}
+          {% elif x.type == 'consent' %}
+            {{ 'Ticked' if v else '' }}{% if not v %}<span class="muted">Not ticked</span>{% endif %}
+          {% elif v is iterable and v is not string %}
+            {{ v | join(', ') if v else '' }}{% if not v %}<span class="muted">—</span>{% endif %}
+          {% elif v %}<span class="pre">{{ v }}</span>{% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td class="small">{% if x.expect %}{% if r.want %}{{ r.want }}{% elif prof %}<span class="muted">Not in your profile</span>{% else %}<span class="muted">—</span>{% endif %}
+          <div class="muted" style="font-size:11px">{{ x.expect }}</div>{% endif %}</td>
+        <td>
+          {% if r.check == 'ok' %}<span class="pill ok">Matches</span>
+          {% elif r.check == 'close' %}<span class="pill ok">Close match</span>
+          {% elif r.check == 'differs' %}<span class="pill bad">Differs</span>
+          {% elif r.check == 'empty' %}<span class="pill {{ 'bad' if x.required else 'warn' }}">Empty</span>
+          {% elif r.check == 'unknown' %}<span class="pill">Nothing to compare</span>
+          {% elif r.check == 'sensitive' %}<span class="pill warn">For you, not the agent</span>
+          {% elif r.check == 'consent' %}<span class="pill warn">For you to tick</span>
+          {% elif r.required_empty %}<span class="pill bad">Required, empty</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+
+<div class="panel">
+  <h2>What happened</h2>
+  {% for e in a.events %}
+    <div class="event"><span class="ts">{{ e.ts | sgt }}</span><span>{{ e.text }}</span></div>
+  {% endfor %}
+</div>
+{% endblock %}

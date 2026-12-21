@@ -62,7 +62,24 @@ You need about 15 minutes and an internet connection.
 3. **Profile & voice → Your writing voice**: add 2–5 pieces you wrote yourself (old cover letters, personal statements, essays, LinkedIn posts). Press **Analyse my voice**. You can edit the resulting style guide.
 4. **Settings**: review keywords, the timeframe and the morning scrape time. *Locations to keep* is set to Singapore. The company list already has about 120 employers that hire in Singapore; add or remove any. Save.
 5. **Postings → Scrape now**. The first scrape takes a while (it checks every portal and about 120 company career sites, with pauses so no site is overloaded). After that it runs every morning by itself.
-6. **Try an agent safely first**: on the **Agents** page paste `http://127.0.0.1:8765/demo/posting.html` and press **Send agent**. It's a fake application form. Watch the browser window, answer its questions in the app, and see how the review step works.
+6. **Try an agent safely first**: on the **Agents** page paste `http://127.0.0.1:8765/demo/posting.html` and press **Send agent**. It's a fake application form. Watch the browser window, answer its questions in the app, and see how the review step works. For harder practice forms, see *Practice sites for the agents* below.
+
+## Practice sites for the agents (simulator)
+
+A separate app with seven made-up companies whose application forms are built like the real sites: Workday, Greenhouse, Lever, Ashby, SmartRecruiters, SuccessFactors and LinkedIn Easy Apply. Use it to see how the agents cope with each kind of form before they touch a real application.
+
+1. Start KiasuIntern as usual (`start_windows.bat`).
+2. Double-click **`start_simulator.bat`**. It opens <http://127.0.0.1:8770>. Keep its window open too.
+3. On **Flows**, press **Send the agent here** on any company. Or copy its link and paste it on KiasuIntern's **Agents** page.
+4. Answer the agent's questions on **Agents** as usual. Use made-up answers for sensitive questions.
+5. Open **Admin** in the simulator to see every field the form received, page by page, next to what your profile says, with *Matches*, *Differs* or *Empty* for each. The forms save as they are filled, so this works even before anyone presses Submit.
+
+Good to know:
+* Each flow lists what it tests, for example a sign-in wall, fields that only appear after pressing *Add*, Yes/No buttons, or a form inside a frame.
+* **Skip the sign-in page** (Workday and SuccessFactors) goes straight to the form. **Add a CAPTCHA** (Lever) adds a practice "I am human" box.
+* Sensitive answers (address, NRIC, date of birth, race, salary…) are never saved by the simulator. Admin only shows whether they were filled and how long they were.
+* Its data lives in `simulator\data` (gitignored). **Admin → Delete all** clears it. Settings: `SIM_PORT` (default 8770), and `IHUB_PORT` if KiasuIntern runs on another port.
+* The Easy Apply flow only checks how the agent handles a pop-up. The real agent never opens LinkedIn itself.
 
 ## Day-to-day use
 
@@ -82,6 +99,7 @@ You need about 15 minutes and an internet connection.
 * Open-ended questions (“Why do you want to join us?”) are drafted by the AI in your voice and marked “review it” in the activity log.
 * With **auto-submit off** (the default) the agent never presses the final Submit without you. Screenshots are not taken while sensitive answers are on screen.
 * Workday and similar sites need an account per company. The agent pauses so you can sign in or create one in its browser window; the login is remembered for next time.
+* When a page has a box only you may tick (for example a privacy consent), the agent asks you to tick it before it moves to the next page. When your profile answer fits none of a list's choices, it asks you instead of guessing.
 
 ## Tracking your applications
 
@@ -189,6 +207,7 @@ app/
   agent/             browser agents (form discovery, sensitive-field rules, runner)
 templates/, static/  the web interface
 tests/               self-tests and the demo application form
+simulator/           practice application sites and an admin page (start_simulator.bat)
 data/                created on first run: database, uploads, outputs, browser profiles
 .env                 your API keys and email settings (created by setup from .env.example; never shared)
 ```

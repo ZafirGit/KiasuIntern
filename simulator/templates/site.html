@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en-SG">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ fl.role }} · {{ fl.company }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/sim.css">
+  <script src="/static/sim.js" defer></script>
+</head>
+{% set embed = a is defined and a.options.embed %}
+<body class="site skin-{{ fl.skin }}{% if embed %} embedded{% endif %}">
+{% if not embed %}
+<header class="topbar"><div class="mark">{{ fl.company[:1] }}</div><b>{{ fl.company }}</b><span>Careers</span></header>
+{% endif %}
+<div class="wrap">
+{% block body %}{% endblock %}
+</div>
+{% if not embed %}
+<footer class="practice">Practice site from the KiasuIntern simulator. {{ fl.company }} is a made-up company and nothing here is a real
+  application. <a href="/">All flows</a> · <a href="/admin">Admin</a></footer>
+{% endif %}
+</body>
+</html>

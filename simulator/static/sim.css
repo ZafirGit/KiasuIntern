@@ -1,0 +1,101 @@
+/* Practice application sites. Each skin only hints at the layout of the site it copies; no real branding. */
+*{box-sizing:border-box}
+body.site{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1f2933;background:#f5f6f8}
+body.site.embedded{background:#fff}
+.topbar{display:flex;align-items:center;gap:10px;padding:12px 28px;background:#fff;border-bottom:1px solid #e3e6ea}
+.topbar .mark{width:30px;height:30px;border-radius:8px;background:#334155;color:#fff;display:grid;place-items:center;font-weight:700}
+.topbar span{color:#6b7280}
+.wrap{max-width:860px;margin:0 auto;padding:28px 20px 60px}
+.embedded .wrap{padding:8px 4px 20px;max-width:none}
+a{color:#2563eb}
+h1{font-size:26px;margin:0 0 6px} h2{font-size:18px;margin:0 0 12px} h3{font-size:15px;margin:18px 0 6px}
+.hint{color:#6b7280;font-size:13px;margin:4px 0}
+footer.practice{max-width:860px;margin:0 auto 30px;padding:12px 20px;font-size:12.5px;color:#6b7280;border-top:1px dashed #cbd2d9}
+
+/* posting */
+.posting{background:#fff;border:1px solid #e3e6ea;border-radius:12px;padding:26px}
+.phead{display:flex;gap:20px;align-items:flex-start;justify-content:space-between}
+.pmeta{color:#52606d;font-size:14px}
+.jd{margin-top:14px} .jd ul{padding-left:20px}
+.pfoot{margin-top:18px}
+.tabs{display:flex;gap:6px;margin-bottom:16px;border-bottom:1px solid #e3e6ea}
+.tabs a{padding:8px 14px;color:#52606d;text-decoration:none;border-bottom:2px solid transparent}
+.tabs a.on{color:#111;border-color:#111;font-weight:600}
+.embed-box{margin-top:24px;border-top:1px solid #e3e6ea;padding-top:18px}
+.app-frame{width:100%;height:2300px;border:0}
+
+/* buttons */
+.btn-apply,.btn-pri,.btn-sec{display:inline-block;font:inherit;font-weight:600;padding:10px 20px;border-radius:8px;border:1px solid transparent;
+  cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn-apply,.btn-pri{background:#1f6feb;color:#fff}
+.btn-sec{background:#fff;color:#1f2933;border-color:#cbd2d9}
+.actions{display:flex;gap:12px;justify-content:flex-end;margin-top:22px;align-items:center}
+button.pick,button.add,.yn button,button.dd{font:inherit;padding:7px 14px;border-radius:7px;border:1px solid #9aa5b1;background:#fff;cursor:pointer}
+
+/* application */
+.apphead{margin-bottom:14px} .apphead .co{color:#52606d;font-weight:600}
+.appbox{background:#fff;border:1px solid #e3e6ea;border-radius:12px;padding:24px}
+.embedded .appbox{border:0;padding:0}
+.sec{margin-bottom:22px} .sec + .sec{border-top:1px solid #edf0f2;padding-top:18px}
+.fld{margin:0 0 16px}
+.field-label,.title{display:block;font-weight:600;font-size:14px;margin-bottom:5px}
+.req{color:#c81e1e}
+input[type=text],input[type=email],input[type=tel],input[type=url],input[type=number],input[type=date],input[type=password],select,textarea{
+  width:100%;font:inherit;padding:9px 11px;border:1px solid #9aa5b1;border-radius:6px;background:#fff}
+textarea{min-height:110px}
+fieldset{border:0;padding:0;margin:0}
+fieldset legend{padding:0}
+.opt{display:flex;gap:8px;align-items:flex-start;margin:4px 0;font-size:14.5px;cursor:pointer}
+.wrapl span{display:block}
+.has-error input,.has-error select,.has-error textarea,.has-error button.dd,[aria-invalid=true]{border-color:#c81e1e !important}
+.error{color:#c81e1e;font-size:13px;margin-top:4px}
+.error-banner{background:#fdecec;border:1px solid #f5b5b5;padding:10px 14px;border-radius:8px;margin-bottom:16px}
+.cbx{position:relative}
+.lb{list-style:none;margin:2px 0 0;padding:4px;border:1px solid #cbd2d9;border-radius:6px;background:#fff;max-height:220px;overflow:auto;
+  position:absolute;left:0;right:0;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.lb li{padding:7px 10px;border-radius:5px;cursor:pointer} .lb li:hover{background:#eef4ff}
+.dd-wrap{position:relative} button.dd{min-width:220px;text-align:left}
+.yn{display:flex;gap:8px} .yn button[aria-pressed=true]{background:#111;color:#fff;border-color:#111}
+.drop{border:2px dashed #9aa5b1;border-radius:8px;padding:18px;text-align:center;color:#52606d}
+.drop.over{background:#eef4ff}
+.fname{font-size:13px;color:#047857;margin-top:4px}
+.addsec{border:1px solid #e3e6ea;border-radius:8px;padding:12px 14px;margin-bottom:16px}
+.addhead{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+.addbody{margin-top:12px}
+.practice-captcha{border:1px solid #cbd2d9;border-radius:6px;padding:12px;background:#f9fafb;max-width:340px}
+
+/* Workday-like steps */
+.wd-steps{display:flex;list-style:none;padding:0;margin:0 0 22px;gap:4px;flex-wrap:wrap;counter-reset:s}
+.wd-steps li{flex:1;min-width:90px;font-size:12px;color:#6b7280;text-align:center;border-top:4px solid #e3e6ea;padding-top:6px}
+.wd-steps li.done{border-color:#1f6feb;color:#1f2933} .wd-steps li.cur{border-color:#1f6feb;color:#1f2933;font-weight:700}
+
+/* review */
+.review dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:6px 18px;margin:0}
+.review dt{color:#52606d} .review dd{margin:0;overflow-wrap:anywhere}
+.rtitle{margin-bottom:16px}
+.donebox{text-align:center;padding:30px 10px}
+.tick{width:56px;height:56px;border-radius:50%;background:#047857;color:#fff;font-size:30px;display:grid;place-items:center;margin:0 auto 12px}
+
+/* sign in */
+.loginbox{max-width:420px;margin:20px auto;background:#fff;border:1px solid #e3e6ea;border-radius:12px;padding:26px}
+.loginbox input{margin-bottom:12px}
+
+/* pop-ups */
+dialog.choice{border:0;border-radius:12px;padding:26px;width:min(420px,92vw);box-shadow:0 20px 60px rgba(0,0,0,.25)}
+dialog.choice a{display:block;text-align:center;margin:10px 0}
+dialog .x,.mhead .x{position:absolute;right:12px;top:8px;border:0;background:none;font-size:24px;cursor:pointer;color:#52606d;text-decoration:none}
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:20px;z-index:50}
+.modal{position:relative;background:#fff;border-radius:10px;width:min(560px,96vw);max-height:92vh;overflow:auto;padding:0 24px 20px}
+.mhead{position:sticky;top:0;background:#fff;padding:16px 0 10px;border-bottom:1px solid #e3e6ea;margin-bottom:12px}
+.mhead h2{margin:0;font-size:18px}
+.pbar{height:6px;background:#e3e6ea;border-radius:3px;overflow:hidden;margin-top:6px} .pbar div{height:100%;background:#0a66c2}
+.pct{font-size:12px;color:#52606d;text-align:right;margin-bottom:8px}
+
+/* light differences between skins */
+.skin-gh .btn-pri,.skin-gh .btn-apply{background:#24a47f}
+.skin-lv .btn-pri,.skin-lv .btn-apply{background:#111;border-radius:4px;text-transform:uppercase;letter-spacing:.04em;font-size:13px}
+.skin-ab .btn-pri,.skin-ab .btn-apply{background:#4b44d6}
+.skin-sr .btn-pri,.skin-sr .btn-apply{background:#0b5cad;border-radius:20px}
+.skin-sf .btn-pri,.skin-sf .btn-apply{background:#0a6ed1;border-radius:4px}
+.skin-li .btn-pri,.skin-li .btn-apply{background:#0a66c2;border-radius:20px}
+.skin-li .btn-sec{border-radius:20px;color:#0a66c2;border-color:#0a66c2}

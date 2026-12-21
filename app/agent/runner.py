@@ -41,21 +41,40 @@ FIND_BUTTONS_JS = r"""
     if (!t || t.length > 60) continue;
     const id = prefix + 'b' + (n++);
     b.setAttribute('data-ihub-btn', id);
-    out.push({ id, text: t, tag: b.tagName.toLowerCase(), type: b.getAttribute('type') || '' });
+    // In an open pop-up? Covered by something else (e.g. a pop-up on top of it)?
+    const modal = !!b.closest('dialog[open], [role="dialog"], [aria-modal="true"]');
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let top = true;
+    if (cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight) {
+      const e = document.elementFromPoint(cx, cy);
+      top = !!e && (e === b || b.contains(e) || e.contains(b));
+    }
+    // The text around the button, e.g. "Education Add"
+    let ctx = '', p = b.parentElement;
+    for (let i = 0; i < 3 && p && !ctx; i++) {
+      const pt = (p.innerText || '').replace(/\s+/g, ' ').trim();
+      if (pt.length > t.length + 2) ctx = pt.slice(0, 160);
+      p = p.parentElement;
+    }
+    out.push({ id, text: t, tag: b.tagName.toLowerCase(), type: b.getAttribute('type') || '', modal, top, ctx });
   }
   return out;
 }
 """
 
-APPLY_RE = re.compile(r"^(apply( now| here| online| for (this|the) (job|position|role))?|start (your |my )?application|"
+APPLY_RE = re.compile(r"^((easy |quick )?apply( now| here| online| manually| for (this|the) (job|position|role))?|"
+                      r"start (your |my )?application|"
                       r"i'?m interested|apply manually|apply on (the )?company (site|website)|begin application)\W*$", re.I)
 APPLY_SKIP_RE = re.compile(r"(linkedin|indeed|seek|glassdoor|google|facebook|resume parser|autofill with)", re.I)
 NEXT_RE = re.compile(r"^(next( step| page)?|continue|save (and|&) continue|save (and|&) next|proceed|review( application)?|"
                      r"next: .*)\W*$", re.I)
 SUBMIT_RE = re.compile(r"^(submit( application| my application| your application)?|send application|"
                        r"apply|finish|complete( application)?|submit & finish)\W*$", re.I)
-CONFIRM_RE = re.compile(r"(thank(s| you) for (applying|your (application|interest))|application (has been |was )?(received|submitted)|"
+CONFIRM_RE = re.compile(r"(thank(s| you) for (applying|your (application|interest))|application (has been |was )?(received|submitted|sent)|"
                         r"we('ve| have) received your application|successfully (submitted|applied))", re.I)
+ADD_RE = re.compile(r"^(\+\s*)?add( another| more| education| website| link)?s?$", re.I)
+ADD_FOR = {"school": re.compile(r"education|school|universit", re.I),
+           "portfolio": re.compile(r"website|links?\b|portfolio|social", re.I)}
 LOGIN_RE = re.compile(r"(sign in|log in|login|create (an )?account|sign up|register|singpass|forgot (your )?password)", re.I)
 
 
@@ -219,6 +238,9 @@ class ApplyAgent:
         # stay on the same page with errors, or show your answers again on a review page.
         self.no_shots = False
         self.files = self._prepare_files()
+        self.clicked: dict[tuple, int] = {}        # (page, button text) -> times pressed, so the agent never loops
+        self.captcha_seen: set[str] = set()       # pages where you were already asked about a CAPTCHA
+        self.added: set[str] = set()              # "Add" sections already opened
 
     # ---------------------------------------------------------------- helpers
     def log(self, msg: str, level: str = "info", shot: bool = False) -> None:
@@ -335,6 +357,53 @@ class ApplyAgent:
             out.extend(got)
         return out
 
+    @staticmethod
+    def prefer(btns: list[dict], form_frames=()) -> list[dict]:
+        """Buttons in an open pop-up first, then ones in the frame that holds the form, then ones not hidden
+        behind something; among equals the last one on the page (the form's own button usually comes last)."""
+        n = len(btns)
+
+        def rank(ib):
+            i, b = ib
+            outside = bool(form_frames) and b.get("frame") not in form_frames
+            return (not b.get("modal"), outside, not b.get("top", True), n - i)
+
+        return [b for _, b in sorted(enumerate(btns), key=rank)]
+
+    def form_frames(self) -> set:
+        return set(self.frame_of.values()) if getattr(self, "frame_of", None) else set()
+
+    def page_key(self) -> str:
+        return self.page.url.split("?")[0].split("#")[0]
+
+    def confirmed(self) -> bool:
+        """A 'thank you for applying' message on the page or in any frame on it (forms are often in a frame)."""
+        for fr in self.frames():
+            try:
+                text = fr.evaluate("() => document.body ? document.body.innerText.slice(0, 20000) : ''")
+            except Exception:  # noqa: BLE001
+                continue
+            if CONFIRM_RE.search(text or ""):
+                return True
+        return False
+
+    def open_add_sections(self, btns: list[dict]) -> bool:
+        """Press 'Add' for education and website sections when your profile has something to put there."""
+        for b in btns:
+            if not ADD_RE.match(b["text"]):
+                continue
+            for key, pat in ADD_FOR.items():
+                sig = f"{self.page_key()}|{key}|{b.get('ctx', '')[:60]}"
+                if pat.search(b.get("ctx", "")) and F.profile_value(key, self.profile) and sig not in self.added:
+                    self.added.add(sig)
+                    self.log(f"Opening “{b.get('ctx', '')[:50]}” (pressed {b['text']})")
+                    try:
+                        self.click_button(b)
+                    except PWError:
+                        continue
+                    return True
+        return False
+
     def click_button(self, b: dict) -> None:
         loc = b["frame"].locator(f'[data-ihub-btn="{b["id"]}"]').first
         before = len(self.ctx.pages)
@@ -384,6 +453,23 @@ class ApplyAgent:
                         self.loc(o["id"]).check(force=True, timeout=8000)
                         ok = True
                 return ok
+            elif kind == "buttons":  # Yes / No buttons
+                o = F.best_option(f["options"], str(value))
+                if not o:
+                    return False
+                self.loc(o["id"]).click(timeout=8000)
+            elif kind == "listbutton":  # a button that opens a list of options
+                el = self.loc(key)
+                el.click(timeout=8000)
+                self.page.wait_for_timeout(600)
+                fr = self.frame_of.get(key) or self.page.main_frame
+                opts = fr.locator('[role="option"]:visible')
+                texts = [t.strip() for t in opts.all_inner_texts()]
+                o = F.best_option([{"id": str(i), "label": t} for i, t in enumerate(texts)], str(value))
+                if not o:
+                    el.press("Escape")
+                    return False
+                opts.nth(int(o["id"])).click(timeout=5000)
             elif f.get("tag") == "select":
                 o = F.best_option(f["options"], str(value))
                 if not o:
@@ -400,7 +486,18 @@ class ApplyAgent:
                 if opt.count():
                     opt.click(timeout=5000)
                 else:
-                    el.press("Enter")
+                    # Nothing matches the whole answer: search for its first word and take the closest option.
+                    el.fill("", timeout=8000)
+                    el.type(str(value).split()[0][:30], delay=30)
+                    self.page.wait_for_timeout(900)
+                    vis = fr.locator('[role="option"]:visible')
+                    texts = [t.strip() for t in vis.all_inner_texts()]
+                    o = F.best_option([{"id": str(i), "label": t} for i, t in enumerate(texts)], str(value))
+                    if o:
+                        vis.nth(int(o["id"])).click(timeout=5000)
+                    else:
+                        el.fill(str(value), timeout=8000)
+                        el.press("Enter")
             elif kind == "date":
                 self.loc(key).fill(str(value)[:10], timeout=8000)
             else:
@@ -443,11 +540,12 @@ class ApplyAgent:
             if cat == "credentials":
                 leave.append(f)
                 continue
-            if cat:
-                ask.append((f, cat, True))
-                continue
+            # Consent boxes are yours to tick, even when the company's name sounds sensitive ("… Orchid Bank privacy policy").
             if f.get("kind") == "checkbox" and F.CONSENT_RE.search(label + " " + " ".join(o["label"] for o in f["options"])):
                 leave.append(f)
+                continue
+            if cat:
+                ask.append((f, cat, True))
                 continue
             if f.get("tag") == "textarea" and re.search(r"cover letter", label, re.I) and self.files.get("cover_letter_text"):
                 auto.append((f, self.files["cover_letter_text"], "cover letter"))
@@ -455,7 +553,11 @@ class ApplyAgent:
             key = F.map_to_profile(label, f)
             if key:
                 val = F.profile_value(key, self.profile)
-                if val:
+                # A list of choices that has nothing like your answer (e.g. "Phone Device Type": Mobile / Home)
+                # is a different question: ask instead.
+                opts = f.get("options") or []
+                fits = not opts or f.get("kind") == "checkbox" or F.best_option(opts, str(val))
+                if val and fits:
                     auto.append((f, val, f"profile: {key}"))
                     continue
             unknown.append(f)
@@ -576,12 +678,10 @@ class ApplyAgent:
             for step in range(25):
                 self.check_cancel()
                 info = self.page_info()
-                if CONFIRM_RE.search(info.get("text", "")) and step > 0:
+                if step > 0 and self.confirmed():
                     submitted = True
                     break
-                if info.get("hasCaptcha"):
-                    self.wait("waiting_user", "There is a CAPTCHA. Solve it in the agent's browser window, then press Continue.")
-                    continue
+                captcha = bool(info.get("hasCaptcha"))
                 flds = self.extract_fields()
                 real = [f for f in flds if f.get("kind") not in ("checkbox",)]
                 login_like = info.get("hasPassword") and len(real) <= 5 and LOGIN_RE.search(" ".join(info.get("buttons", [])) + info.get("title", ""))
@@ -591,10 +691,31 @@ class ApplyAgent:
                               "browser window (the agent never types passwords), then press Continue.")
                     self.settle()
                     continue
-                if len(real) < 2:
+                # One field can still be a form page, e.g. a step that only asks for your resume, inside a pop-up
+                # or next to a Next / Submit button.
+                one_step = len(real) == 1 and any(
+                    (b.get("modal") or b.get("frame") is self.frame_of.get(real[0]["key"]))
+                    and (NEXT_RE.match(b["text"]) or SUBMIT_RE.match(b["text"])) for b in self.buttons())
+                if len(real) < 2 and not one_step:
+                    if captcha and self.page_key() not in self.captcha_seen:
+                        self.captcha_seen.add(self.page_key())
+                        self.wait("waiting_user", "There is a CAPTCHA. Solve it in the agent's browser window, then press Continue.")
+                        self.settle()
+                        continue
                     btns = self.buttons()
-                    apply = [b for b in btns if APPLY_RE.match(b["text"]) and not APPLY_SKIP_RE.search(b["text"])]
+                    # A review page at the end of a form you've been filling: nothing to fill, just Submit.
+                    review_sub = [b for b in self.prefer(btns) if SUBMIT_RE.match(b["text"])
+                                  and (b.get("modal") or not APPLY_RE.match(b["text"]))]
+                    if self.done_labels and review_sub:
+                        self.log("This is the review page.")
+                        if self.submit_phase(review_sub[0]):
+                            submitted = True
+                            break
+                        continue
+                    apply = [b for b in self.prefer(btns) if APPLY_RE.match(b["text"]) and not APPLY_SKIP_RE.search(b["text"])
+                             and self.clicked.get((self.page_key(), b["text"]), 0) < 2]
                     if apply:
+                        self.clicked[(self.page_key(), apply[0]["text"])] = self.clicked.get((self.page_key(), apply[0]["text"]), 0) + 1
                         self.log(f"Clicking “{apply[0]['text']}”")
                         self.click_button(apply[0])
                         self.status("running", f"Following the application link ({self.page.url[:80]})")
@@ -631,10 +752,27 @@ class ApplyAgent:
                     self.done_labels.add(f"{f['label']}|{f.get('kind')}")
 
                 btns = self.buttons()
+                if self.open_add_sections(btns):
+                    continue  # read the page again: new fields appeared
+                if captcha and "the CAPTCHA" not in self.left_for_user:
+                    self.left_for_user.append("the CAPTCHA")
+                btns = self.prefer(btns, self.form_frames())
                 nxt = [b for b in btns if NEXT_RE.match(b["text"])]
                 sub = [b for b in btns if SUBMIT_RE.match(b["text"])]
+                # Required boxes that are yours to tick (consent, password) on a page you leave with Next:
+                # ask once before pressing it, so the form doesn't just bounce back with an error.
+                mine = [f["label"][:80] for f in leave if f.get("required") and not f.get("value")]
+                if mine and nxt and not sub and f"{self.page_key()}|mine" not in self.captcha_seen:
+                    self.captcha_seen.add(f"{self.page_key()}|mine")
+                    self.wait("waiting_user", "On this page, please do these yourself in the agent's browser window: "
+                              + "; ".join(mine[:5]) + ". Then press Continue.")
+                    continue
+                if captcha and nxt and not sub and self.page_key() not in self.captcha_seen:
+                    self.captcha_seen.add(self.page_key())
+                    self.wait("waiting_user", "There is a CAPTCHA. Solve it in the agent's browser window, then press Continue.")
+                    continue
                 if sub and not nxt:
-                    submitted = self.submit_phase(sub[-1])
+                    submitted = self.submit_phase(sub[0])
                     if submitted:
                         break
                     continue
@@ -692,15 +830,14 @@ class ApplyAgent:
                             " Then press 'Submit for me', or submit it yourself and press 'I submitted it'.")
         if cmd != "submit":
             return False  # user navigated; re-scan the page
-        btns = [b for b in self.buttons() if SUBMIT_RE.match(b["text"])]
+        btns = [b for b in self.prefer(self.buttons(), self.form_frames()) if SUBMIT_RE.match(b["text"])]
         if not btns:
             self.wait("waiting_user", "I can't find the Submit button any more. Submit in the browser, then press "
                       "'I submitted it' (or Continue to let me re-check the page).")
             return False
-        self.click_button(btns[-1])
+        self.click_button(btns[0])
         self.page.wait_for_timeout(3000)
-        info = self.page_info()
-        if CONFIRM_RE.search(info.get("text", "")):
+        if self.confirmed():
             return True
         if _has_errors(self.page):
             self.log("Submitting showed errors.", "warn", shot=True)

@@ -1,0 +1,22 @@
+{% extends "site.html" %}
+{% block body %}
+{% set create = mode == 'create' %}
+<div class="loginbox">
+  <h1>{{ 'Create Account' if create else 'Sign In' }}</h1>
+  <p class="hint">{{ fl.company }} needs an account before you can apply.</p>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="{{ base }}/login" novalidate>
+    <input type="hidden" name="mode" value="{{ mode }}">
+    <label for="le" class="field-label">Email Address *</label><input id="le" type="email" name="email" autocomplete="off">
+    <label for="lp" class="field-label">Password *</label><input id="lp" type="password" name="password" autocomplete="off">
+    {% if create %}
+      <label for="lp2" class="field-label">Verify New Password *</label><input id="lp2" type="password" name="password2" autocomplete="off">
+      <label class="opt consent"><input type="checkbox" name="terms" value="yes"> I agree to the {{ fl.company }} candidate privacy terms</label>
+    {% endif %}
+    <div class="actions"><button type="submit" class="btn-pri">{{ 'Create Account' if create else 'Sign In' }}</button></div>
+  </form>
+  <p>{% if create %}Already have an account? <a href="?mode=signin">Sign In</a>
+     {% else %}Don't have an account yet? <a href="?mode=create">Create Account</a> · <a href="?mode=signin">Forgot your password?</a>{% endif %}</p>
+  <p class="hint">Practice only: any email and password work, and nothing typed on this page is saved.</p>
+</div>
+{% endblock %}

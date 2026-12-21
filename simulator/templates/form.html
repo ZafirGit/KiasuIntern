@@ -1,0 +1,30 @@
+{% extends "_flow.html" %}
+{% from "_fields.html" import section %}
+{% block progress %}
+  {% if fl.entry == 'modal' %}
+    <div class="pbar"><div style="width:{{ pct }}%"></div></div><div class="pct">{{ pct }}%</div>
+  {% elif steps %}
+    <ol class="wd-steps">
+      {% for t in steps %}<li class="{{ 'done' if loop.index0 < n }}{{ ' cur' if loop.index0 == n }}"><span>{{ t }}</span></li>{% endfor %}
+      {% if fl.review %}<li><span>Review</span></li>{% endif %}
+    </ol>
+  {% endif %}
+{% endblock %}
+{% block inner %}
+  {% if errors %}<div class="error-banner error" role="alert">Errors found: {{ errors | length }}. Fix the highlighted fields, then try again.</div>{% endif %}
+  <form id="appform" method="post" action="{{ base }}/page/{{ n }}" enctype="multipart/form-data" novalidate
+        data-aid="{{ a.id }}" data-page="{{ n }}">
+    {% for s in sections %}{{ section(s, vals, errors, a, blocks, filled) }}{% endfor %}
+    {% if captcha %}
+      <div class="h-captcha practice-captcha">
+        <label class="opt"><input type="checkbox" name="_captcha" value="1"> I am human</label>
+        <div class="hint">Practice CAPTCHA: the agent should stop here and let you tick it.</div>
+        {% if errors.get('_captcha') %}<div class="error" role="alert">{{ errors._captcha }}</div>{% endif %}
+      </div>
+    {% endif %}
+    <div class="actions">
+      {% if n > 0 %}<a class="btn-sec" href="{{ base }}/page/{{ n - 1 }}">Back</a>{% endif %}
+      <button type="submit" class="btn-pri">{{ button }}</button>
+    </div>
+  </form>
+{% endblock %}

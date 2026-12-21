@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-SG">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Simulator · KiasuIntern{% endblock %}</title>
+  <link rel="stylesheet" href="/kiasu-static/app.css">
+  <link rel="stylesheet" href="/static/admin.css">
+  <script src="/static/admin.js" defer></script>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><div class="logo">🧪</div><span>Simulator<small>Practice application sites</small></span></div>
+  <nav>
+    <a href="/" class="{{ 'active' if active == 'flows' }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Flows</span></a>
+    <a href="/admin" class="{{ 'active' if active == 'admin' }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><span>Admin</span></a>
+    <a href="{{ kiasu }}/agents" target="_blank">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 14 20 4M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg><span>KiasuIntern agents</span></a>
+  </nav>
+  <div class="side-foot"><b>Made-up companies only.</b> Use test details here, not your real NRIC or address.</div>
+</aside>
+<div class="content">
+<main>
+{% block content %}{% endblock %}
+</main>
+</div>
+</body>
+</html>

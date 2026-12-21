@@ -58,6 +58,20 @@ def test_fields():
     assert map_to_profile("First Name *", {}) == "first_name"
     assert map_to_profile("LinkedIn Profile", {}) == "linkedin"
     assert best_option([{"id": "1", "label": "National University of Singapore"}], "national university of singapore")["id"] == "1"
+    # labels with a spaced required marker, and questions the profile answers
+    assert map_to_profile("Name *", {}) == "full_name"
+    assert map_to_profile("How many months can you intern? *", {}) == "internship_duration"
+    assert map_to_profile("Highest Education Level", {}) == "degree"
+    assert map_to_profile("Location (City)", {}) == "city"
+    from app.agent.fields import CONSENT_RE, file_purpose
+    assert CONSENT_RE.search("I have read and agree to the Data Privacy Statement")
+    assert file_purpose("Autofill from resume", {}, 2) is None
+    from app.agent.runner import APPLY_RE, CONFIRM_RE, ADD_RE, ApplyAgent
+    assert APPLY_RE.match("Apply Manually") and APPLY_RE.match("Easy Apply")
+    assert CONFIRM_RE.search("Your application was sent to Bukit Fintech")
+    assert ADD_RE.match("Add") and ADD_RE.match("+ Add another") and not ADD_RE.match("Address")
+    order = ApplyAgent.prefer([{"text": "Apply"}, {"text": "Apply Manually", "modal": True}, {"text": "Next", "top": False}])
+    assert order[0]["text"] == "Apply Manually" and order[-1]["text"] == "Next"
 
 
 if __name__ == "__main__":

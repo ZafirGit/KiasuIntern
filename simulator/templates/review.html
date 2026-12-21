@@ -1,0 +1,28 @@
+{% extends "_flow.html" %}
+{% block progress %}{% if fl.entry == 'modal' %}<div class="pbar"><div style="width:100%"></div></div><div class="pct">100%</div>{% endif %}{% endblock %}
+{% block inner %}
+  <h2 class="rtitle">{{ 'Review your application' if fl.entry == 'modal' else 'Review' }}</h2>
+  {% if missing %}<div class="error-banner error" role="alert">Some required answers are missing. Go back and fill them in.</div>{% endif %}
+  {% for s in fl.steps %}
+    <section class="sec review">
+      <h3>{{ s.title }}</h3>
+      <dl>
+      {% for x in s.fields %}
+        {% set v = a.files.get(x.name) if x.type == 'file' else a.answers.get(x.name) %}
+        {% if not (x.hidden and not v) %}
+        <dt>{{ x.label }}</dt>
+        <dd>{% if x.type == 'file' %}{{ v.filename if v else '—' }}
+          {% elif x.sensitive %}{{ 'Provided' if sensitive.get(x.name) else '—' }}
+          {% elif x.type == 'consent' %}{{ 'Yes' if v else '—' }}
+          {% elif v is iterable and v is not string %}{{ v | join(', ') or '—' }}
+          {% else %}{{ v or '—' }}{% endif %}</dd>
+        {% endif %}
+      {% endfor %}
+      </dl>
+    </section>
+  {% endfor %}
+  <form method="post" action="{{ base }}/submit" class="actions">
+    <a class="btn-sec" href="{{ base }}/page/{{ (fl.steps | length) - 1 }}">Back</a>
+    <button type="submit" class="btn-pri">{{ fl.submit_label }}</button>
+  </form>
+{% endblock %}
