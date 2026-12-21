@@ -26,6 +26,13 @@
   </div>
 </div>
 
+<div class="panel" id="boards-panel" style="display:none">
+  <h2>Job boards</h2>
+  <div class="muted small" style="margin:-6px 0 8px">LinkedIn, Indeed and JobStreet search results, read without signing in. Each board runs at most every few hours.
+    <a href="/settings">Settings</a></div>
+  <div class="boards" id="boards"></div>
+</div>
+
 <div class="panel" id="scrape-log-panel" style="display:none">
   <h2>Scrape progress</h2>
   <div class="log" id="scrape-log"></div>
@@ -178,7 +185,7 @@ function watchScrape() {
     const s = await api('/api/scrape');
     const el = document.getElementById('scrape-log');
     el.textContent = s.log.join('\n'); el.scrollTop = el.scrollHeight;
-    if (!s.running) { clearInterval(scrapePoll); load(); toast('Scrape finished'); }
+    if (!s.running) { clearInterval(scrapePoll); load(); loadBoards(); toast('Scrape finished'); }
   }, 2000);
 }
 async function addPosting(btn) {
@@ -189,10 +196,36 @@ async function addPosting(btn) {
     document.getElementById('add-dlg').close(); location.href = '/job/' + r.id;
   });
 }
+const BOARD_STATUS = { ok: ['ok', 'OK'], blocked: ['bad', 'Blocked'], failed: ['bad', 'Failed'], not_installed: ['warn', 'Not installed'],
+                       running: ['warn', 'Running'], never: ['', 'Not run yet'] };
+async function loadBoards() {
+  const r = await api('/api/job_boards');
+  const shown = r.boards.filter(b => b.enabled || b.status !== 'never');
+  const waiting = src => r.boards.filter(x => x.source === src).every(x => x.next_allowed);  // LinkedIn + Indeed share one button
+  document.getElementById('boards-panel').style.display = shown.length ? '' : 'none';
+  document.getElementById('boards').innerHTML = shown.map(b => {
+    const [cls, lbl] = BOARD_STATUS[b.status] || ['', b.status];
+    const counts = Object.entries(b.counts || {}).map(([term, c]) => typeof c === 'object'
+      ? `<span class="pill">${esc(term)}: ${c.found} found${c.total != null ? ` (${c.total.toLocaleString('en-SG')} on the site)` : ''}</span>`
+      : `<span class="pill">${esc(term)}: ${c} found</span>`).join('');
+    const when = b.last_run ? `Last run ${fmtTime(b.last_run)} SGT · ${ago(b.last_run)}` : 'Never run';
+    const next = !b.enabled ? 'Off in Settings' : b.next_allowed ? `Can run again ${fmtTime(b.next_allowed)} SGT` : 'Can run now';
+    const btn = b.board === 'indeed_search' ? '' : `<button class="sm" ${!b.enabled || waiting(b.source) || r.running ? 'disabled' : ''}
+        onclick="runBoard('${b.source}', this)">Run now${b.source === 'jobspy' ? ' (LinkedIn + Indeed)' : ''}</button>`;
+    return `<div class="board"><div class="row" style="gap:8px;align-items:center"><b>${esc(b.label)}</b><span class="pill ${cls}">${lbl}</span>
+        <span class="muted small grow">${when} · ${next}</span>${btn}</div>
+      ${b.message && b.status !== 'ok' ? `<div class="small muted">${esc(b.message)}</div>` : ''}
+      <div>${counts}</div></div>`;
+  }).join('');
+}
+async function runBoard(source, btn) {
+  await busy(btn, async () => { const r = await api('/api/job_boards/run', { method: 'POST', body: { source } });
+    if (!r.started) toast('A scrape is already running'); watchScrape(); loadBoards(); });
+}
 let qTimer;
 document.getElementById('q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(load, 250); });
 ['f-app', 'f-src', 'f-sort', 'f-exp', 'f-oot'].forEach(id => document.getElementById(id).addEventListener('change', load));
-loadSettings(); load();
+loadSettings(); load(); loadBoards();
 api('/api/scrape').then(s => { if (s.running) watchScrape(); });
 </script>
 {% endblock %}

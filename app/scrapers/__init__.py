@@ -72,7 +72,7 @@ def _sg_day(ts: str) -> str:
 
 
 def _duplicate(p: Posting) -> bool:
-    """A job-alert email about a posting we already have from another source."""
+    """A posting (from an alert email or a job board) we already have from another source: same company + title."""
     def key(s: str) -> str:
         return re.sub(r"\b(pte|ltd|private|limited|singapore)\b|[^a-z0-9]", "", (s or "").lower())
     return any(key(r["company"]) == key(p.company) for r in db.query(
@@ -98,7 +98,10 @@ def fetch_description_api(url: str) -> str:
         return ""
 
 
-def run_scrape(trigger: str = "manual") -> dict:
+BOARD_SOURCES = ("jobspy", "jobstreet_web")  # opt-in job boards: also checked for company + title duplicates
+
+
+def run_scrape(trigger: str = "manual", only: list[str] | None = None) -> dict:
     if not _lock.acquire(blocking=False):
         return {"error": "A scrape is already running"}
     _state.update(running=True, log=[])
@@ -118,7 +121,7 @@ def run_scrape(trigger: str = "manual") -> dict:
         db.execute("UPDATE jobs SET board='mycareersfuture:all' WHERE source='mycareersfuture' AND board IS NULL")
 
         for name in SCRAPERS:
-            if not enabled.get(name):
+            if not enabled.get(name) or (only and name not in only):
                 continue
             src = {"fetched": 0, "matched": 0, "new": 0, "errors": [], "boards": 0}
             _log(f"{name}: starting")
@@ -135,7 +138,7 @@ def run_scrape(trigger: str = "manual") -> dict:
                         if not location_allowed(p.location, locs):
                             continue
                         matched = match_keywords(p.title, kw, it, ex, p.is_intern)
-                        if not matched or (name == "email_alerts" and _duplicate(p)):
+                        if not matched or ((name == "email_alerts" or name in BOARD_SOURCES) and _duplicate(p)):
                             continue
                         if not p.active and (p.posted_at or "") < closed_cutoff and \
                                 not db.query_one("SELECT 1 FROM jobs WHERE uid=?", (p.uid,)):
@@ -175,8 +178,8 @@ def run_scrape(trigger: str = "manual") -> dict:
     return summary
 
 
-def run_scrape_async(trigger: str = "manual") -> bool:
+def run_scrape_async(trigger: str = "manual", only: list[str] | None = None) -> bool:
     if _state["running"]:
         return False
-    threading.Thread(target=run_scrape, args=(trigger,), daemon=True).start()
+    threading.Thread(target=run_scrape, args=(trigger, only), daemon=True).start()
     return True

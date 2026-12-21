@@ -32,9 +32,10 @@ start_windows.bat
 :: one scrape from the command line
 .venv\Scripts\python scrape_once.py
 
-:: self-tests (both must print "all tests passed")
+:: self-tests (each must print "all tests passed")
 .venv\Scripts\python tests\test_core.py
 .venv\Scripts\python tests\test_tracker.py
+.venv\Scripts\python tests\test_boards.py
 ```
 
 To set up by hand, `python -m venv .venv` works with the Anaconda Python. Then run `.venv\Scripts\pip install -r requirements.txt` and `.venv\Scripts\python -m playwright install chromium`.
@@ -58,6 +59,8 @@ app/
   settings.py      default settings/profile (keywords, timeframe, sources, sensitive categories)
   matching.py      keyword matching, Singapore location filter, internship period parsing, expired/out-of-timeframe status
   scrapers/        portals.py (MyCareersFuture, INTERNSG, Careers@Gov, gradsingapore), email_alerts.py (LinkedIn/Indeed/JobStreet alert emails),
+                   jobboards.py (opt-in LinkedIn + Indeed via python-jobspy; shared pacing, status and block handling),
+                   jobstreet.py (opt-in JobStreet search; all page parsing in parse_results()),
                    sources.py (Greenhouse, Lever, Ashby, SmartRecruiters + the SCRAPERS list), career_sites.py (Workday, SuccessFactors, Workable, Amazon),
                    companies.py (career sites to check, links to check by hand), common.py, pipeline in __init__.py
   applications.py  application tracker; for a linked posting the status lives in jobs.app_status (always change it with set_job_status)
@@ -70,7 +73,7 @@ app/
   agent/           browser.py (launch), fields.py (form extraction, sensitive-field rules), runner.py (agent queue and flow)
 templates/         Jinja pages: jobs, job, applications, agents, contacts, emails, profile, settings, base
 static/            app.js (API helpers, SGT date formatting), app.css
-tests/             test_core.py, test_tracker.py (Gmail and web pages are faked) and mock_site/ (demo posting + application form)
+tests/             test_core.py, test_tracker.py (Gmail and web pages are faked), test_boards.py (job boards, faked) and mock_site/ (demo posting + application form)
 scripts/           Windows/macOS auto-start and scheduled-scrape helpers
 data/              runtime only (db, uploads, outputs, screenshots, browser profiles); gitignored
 .env               secrets; gitignored; template in .env.example
@@ -95,14 +98,14 @@ data/              runtime only (db, uploads, outputs, screenshots, browser prof
    - Never store keys in the DB.
    - Never return keys from the API.
    - Never commit `.env`.
-6. **No scraping of LinkedIn, Indeed, Glassdoor or JobStreet** (their terms forbid it). The contact finder uses only:
-   - the posting
-   - the company's own website
-   - search-API results (titles and snippets)
-
-   For LinkedIn it gives manual search links the user opens themselves.
-
-   Postings from LinkedIn, Indeed, JobStreet, Glints and NodeFlair come only from the job-alert emails those sites send the user. The app never opens the sites (`documents.no_automation`).
+6. **Job boards (LinkedIn, Indeed, JobStreet) are opt-in, logged-out and slow.** The owner chose this for personal use on 21 Dec 2026, knowing these sites' terms forbid scraping.
+   - Sources `jobspy` (LinkedIn + Indeed through python-jobspy) and `jobstreet_web` are off by default and switched on in Settings. Their postings use the source labels `linkedin_search`, `indeed_search` and `jobstreet_search`, and the same ids as the alert emails (`linkedin:<id>`), so the two merge.
+   - Logged-out only: never credentials, cookies, proxies or CAPTCHA workarounds. A block (403/429/999 or a CAPTCHA page) marks the source "blocked", it is skipped for 24 h and the rest of the run carries on.
+   - A random 3–10 s pause between requests, a low page cap per search, and each source runs at most every 4 hours.
+   - Store only title, company, location, link, posted date and a description snippet (at most 500 characters).
+   - Glassdoor is never scraped. Postings from Glints and NodeFlair still come only from their alert emails.
+   - Agents and description fetching still never open these sites (`documents.no_automation`): the user applies through the link.
+   - The contact finder uses only the posting, the company's own website and search-API results (titles and snippets). For LinkedIn it gives manual search links the user opens themselves.
 7. **Agents never fill sensitive fields.** These are address, NRIC/FIN/passport and other IDs, date of birth, demographics, bank details and salary history, and expected salary (see `sensitive_categories`).
    - The agent asks the user in the app instead.
    - Answers are kept in memory only: never written to the DB, never sent to the AI, and no screenshots are taken while they are on the page.
@@ -119,6 +122,9 @@ data/              runtime only (db, uploads, outputs, screenshots, browser prof
 ## Not yet tested (verify on the owner's laptop)
 
 The app was built in a sandbox whose network blocked these services, so they have never run for real:
+- Job boards (rule 6), tried for real on 21 Dec 2026 with one search and one page each:
+  - LinkedIn and Indeed through python-jobspy worked (10 and 19 results).
+  - JobStreet returned 403 to plain HTTP (the page and the old `/api/jobsearch/v5` API) and to headless Chromium, so it shows "blocked". Its results are embedded in the search page as `window.SEEK_APOLLO_DATA` (GraphQL `jobSearchV7`); `parse_results()` was written against that shape but has only been run on test data. Do not add browser disguises or other workarounds for the block.
 - Workday sites other than OCBC. Workday answered "slow down" (429) during testing. All other sources were scraped for real on 20 Dec 2026.
 - Gmail: the Google sign-in, real replies, and the layout of real job-alert emails. Only tested with made-up messages (`tests/test_tracker.py`).
 - Real Gemini calls (no key in the sandbox): JSON-schema output, `thinking_level` config, and the model-fallback and error handling in `app/llm.py`.

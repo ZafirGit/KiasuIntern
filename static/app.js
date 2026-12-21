@@ -83,7 +83,8 @@ function fmtPeriod(start, end) {
 const SOURCES = { mycareersfuture: 'MyCareersFuture', internsg: 'INTERNSG', careersgov: 'Careers@Gov', gradsingapore: 'gradsingapore',
   linkedin: 'LinkedIn alert', indeed: 'Indeed alert', jobstreet: 'JobStreet alert', glints: 'Glints alert', nodeflair: 'NodeFlair alert',
   greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters', workday: 'Workday',
-  successfactors: 'SuccessFactors', workable: 'Workable', amazon: 'Amazon', manual: 'Added by me' };
+  successfactors: 'SuccessFactors', workable: 'Workable', amazon: 'Amazon', manual: 'Added by me',
+  linkedin_search: 'LinkedIn search', indeed_search: 'Indeed search', jobstreet_search: 'JobStreet search' };
 const lines = s => (s || '').split('\n').map(x => x.trim()).filter(Boolean);
 
 // Nav badge: agents waiting for you.

@@ -11,3 +11,5 @@ python-docx>=1.1
 beautifulsoup4>=4.12
 python-dotenv>=1.0
 google-genai>=1.0
+# Optional job-board source (LinkedIn + Indeed); off by default in Settings
+python-jobspy>=1.5,<2
