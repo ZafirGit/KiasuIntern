@@ -77,6 +77,15 @@ DEFAULTS: dict = {
         "successfactors": True,
         "workable": True,
         "amazon": True,
+        # Job boards, opt-in (CLAUDE.md rule 6): logged-out, slow, at most every few hours
+        "jobspy": False,            # LinkedIn + Indeed search results through python-jobspy
+        "jobstreet_web": False,     # JobStreet search results
+    },
+    "job_boards": {
+        "searches": ["software engineer intern", "data intern", "cybersecurity intern"],
+        "max_pages": 2,             # per search, at most 5
+        "min_hours": 4,             # each board runs at most this often
+        "hours_old": 72,            # only postings from the last 3 days
     },
 
     # ---- Schedule ----------------------------------------------------------

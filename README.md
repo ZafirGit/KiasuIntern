@@ -132,7 +132,7 @@ How it works:
 3. web search, if you added a free `TAVILY_API_KEY` to `.env` (sign up at <https://app.tavily.com>, 1,000 free searches a month, no card; each *Find contacts* uses about 3). This finds recruiters' public LinkedIn profiles from search results, preferring people in Singapore;
 4. if it knows a person's name and the company's email pattern, it suggests a likely address, clearly marked **guess**. Check a guess before you use it.
 
-Each contact shows a confidence level and a link to where it was found. Gemini then ranks the results if your key is set. The app never logs in to or scrapes LinkedIn (LinkedIn forbids it); instead, **Search it yourself** gives one-click LinkedIn and Google searches for your own browser, and you can **add a contact by hand**.
+Each contact shows a confidence level and a link to where it was found. Gemini then ranks the results if your key is set. The contact finder never logs in to or reads LinkedIn (LinkedIn forbids it); instead, **Search it yourself** gives one-click LinkedIn and Google searches for your own browser, and you can **add a contact by hand**.
 
 **Emails page.** Pick a posting and a contact (or “Hiring team”), add anything you want mentioned (e.g. “met their engineer at the NUS career fair”) and press **Write draft**. Gemini writes a short, polite email in your voice that only uses facts from your profile and the posting. Then:
 * edit the subject and message as much as you like and press **Save**;
@@ -157,9 +157,17 @@ Restart the app. Use an app password, never your normal Gmail password.
 | Careers@Gov | Public-sector roles: HTX, CSA, DSTA, the ministries and statutory boards. |
 | gradsingapore | Student and graduate job board. |
 | Job-alert emails | LinkedIn, Indeed, JobStreet, Glints and NodeFlair postings, read from the alert emails they send you (see below). |
+| Job boards (opt-in, off by default) | LinkedIn, Indeed and JobStreet search results, read without signing in (see below). |
 | Company career sites | About 120 tech employers with jobs in Singapore, such as GovTech, CSIT, Grab, Wise, NCS, OCBC, Singtel, Synapxe, ST Engineering, Razer, Intel, Stripe, Airwallex, OpenAI and Amazon. Edit the list in **Settings**. |
 
 **LinkedIn, Indeed and JobStreet.** Their terms forbid automated visits, so the app never opens them. Instead, let them email you: on each site, search for your role with *Singapore* as the location, and turn on the **job alert** (daily, by email) to the Gmail you connected on the Applications page. The daily scrape reads those emails and adds the postings. Open and apply to those yourself.
+
+**Job boards (opt-in).** You can also let the app read LinkedIn, Indeed and JobStreet search results directly. These sites' terms forbid it, so it is off by default and deliberately slow. Turn it on in **Settings → Job boards (opt-in)**:
+* *LinkedIn + Indeed* uses the JobSpy library (installed by setup). *JobStreet* reads its search page in a hidden browser.
+* It never signs in or uses your cookies. It pauses 3–10 seconds between requests, reads a few pages per search (you choose the searches), and runs each board at most every 4 hours: during the morning scrape, or with **Run now** on the Postings page.
+* It keeps only the title, company, location, link, posted date and a short snippet, and skips postings you already have from an alert email or another source.
+* The **Job boards** card on Postings shows each board's last run, how many jobs each search found and whether it worked. If a site blocks the app, that board shows *Blocked*, is skipped for a day, and the rest of the scrape carries on. JobStreet currently blocks automated browsers, so expect *Blocked* there; its postings still come through your alert emails.
+* Agents still never open these sites. Open the link and apply yourself.
 
 **Companies the app can't read.** DBS and Thales ask automated visitors to stay out. Google, Microsoft, Apple, ByteDance, TikTok, Shopee, Garena and Trip.com only work in a real browser. **Settings → Check these yourself** has links to all of them.
 
@@ -188,7 +196,7 @@ About posting times: MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruite
 * **Port 8765 is busy**: set the environment variable `IHUB_PORT=8780` before starting.
 * **The agent filled something wrong**: fix it in the browser window before you press *Submit for me*. Better profile details (and the “Other answers” box) make it smarter next time.
 * **Start over**: stop the app and delete the `data` folder (this deletes all postings, documents and saved browser logins).
-* **Run the self-tests**: `.venv\Scripts\python tests\test_core.py` and `.venv\Scripts\python tests\test_tracker.py`.
+* **Run the self-tests**: `.venv\Scripts\python tests\test_core.py`, `.venv\Scripts\python tests\test_tracker.py` and `.venv\Scripts\python tests\test_boards.py`.
 
 ## Project layout
 

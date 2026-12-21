@@ -269,6 +269,24 @@ def api_scrape():
     return {"started": started, **scrapers.state()}
 
 
+@app.get("/api/job_boards")
+def api_job_boards():
+    from .scrapers.jobboards import overview
+    return {"boards": overview(get_settings()), "running": scrapers.state()["running"]}
+
+
+@app.post("/api/job_boards/run")
+def api_job_boards_run(body: dict = Body(...)):
+    """Run one opt-in job board now (still at most every few hours: a board that ran recently is skipped)."""
+    src = body.get("source")
+    if src not in scrapers.BOARD_SOURCES:
+        raise HTTPException(400, "Unknown job board")
+    if not (get_settings().get("sources") or {}).get(src):
+        raise HTTPException(400, "Turn this job board on in Settings first")
+    started = scrapers.run_scrape_async(f"manual: {src}", only=[src])
+    return {"started": started, **scrapers.state()}
+
+
 @app.get("/api/scrape")
 def api_scrape_state():
     st = scrapers.state()

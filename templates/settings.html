@@ -49,6 +49,18 @@
     <div class="panel">
       <h2>Sources</h2>
       <div id="sources"></div>
+      <h3>Job boards (opt-in)</h3>
+      <p class="muted small" style="margin-top:0">Reads search results from LinkedIn, Indeed and JobStreet without signing in. These sites'
+        terms forbid automated reading, so they are off by default and run slowly: a 3–10 second pause between requests, a few pages per
+        search, and each board at most every few hours. If a site blocks it, that board is skipped for a day and the rest of the scrape
+        carries on. Agents still never open these sites: you apply through the link yourself.</p>
+      <div id="board-sources"></div>
+      <label class="f" style="margin-top:6px">Searches (one per line, up to 6)<textarea id="jb-searches" style="min-height:80px"></textarea></label>
+      <div class="row" style="gap:10px;align-items:flex-end">
+        <label class="f" style="flex:1">Pages per search (1–5)<input type="number" id="jb-pages" min="1" max="5"></label>
+        <label class="f" style="flex:1">At most every (hours)<input type="number" id="jb-hours" min="2" step="1"></label>
+        <label class="f" style="flex:1">Posted within (hours)<input type="number" id="jb-old" min="24" step="24"></label>
+      </div>
       <h3>Company career sites to check</h3>
       <p class="muted small" style="margin-top:0">One per line, as in the career site's address: <code>stripe</code> from boards.greenhouse.io/stripe,
         <code>razer.wd3/Careers</code> from razer.wd3.myworkdayjobs.com/Careers, or the whole host name for SuccessFactors sites.
@@ -109,6 +121,10 @@ const SOURCE_INFO = {
   workable: 'Career sites of the companies below.',
   amazon: "Amazon's own career site.",
 };
+const BOARD_INFO = {
+  jobspy: ['LinkedIn + Indeed', 'Search results from both sites through the JobSpy library. LinkedIn results come without a description.'],
+  jobstreet_web: ['JobStreet', 'Search results from sg.jobstreet.com, read in a hidden browser. JobStreet often blocks automated visitors.'],
+};
 const SENS_INFO = {
   address: 'Home address and postal code', government_id: 'NRIC / FIN / passport / other ID numbers', date_of_birth: 'Date of birth',
   demographics: 'Gender, race, religion, disability, veteran status', financial: 'Bank and card details, salary history',
@@ -127,6 +143,13 @@ async function load() {
   BOOLS.forEach(k => document.getElementById(k).checked = !!S[k]);
   document.getElementById('sources').innerHTML = Object.keys(SOURCE_INFO).map(k => `<label class="chk" style="display:flex;margin:4px 0">
     <input type="checkbox" data-src="${k}" ${S.sources[k] ? 'checked' : ''}> <b>${SOURCES[k] || 'Job-alert emails'}</b> <span class="muted small">${SOURCE_INFO[k]}</span></label>`).join('');
+  document.getElementById('board-sources').innerHTML = Object.entries(BOARD_INFO).map(([k, [name, info]]) => `<label class="chk" style="display:flex;margin:4px 0">
+    <input type="checkbox" data-src="${k}" ${S.sources[k] ? 'checked' : ''}> <b>${name}</b> <span class="muted small">${info}</span></label>`).join('');
+  const JB = S.job_boards || {};
+  document.getElementById('jb-searches').value = (JB.searches || []).join('\n');
+  document.getElementById('jb-pages').value = JB.max_pages ?? 2;
+  document.getElementById('jb-hours').value = JB.min_hours ?? 4;
+  document.getElementById('jb-old').value = JB.hours_old ?? 72;
   document.getElementById('sensitive').innerHTML = Object.keys(SENS_INFO).map(k => `<label class="chk" style="display:flex;margin:4px 0">
     <input type="checkbox" data-sens="${k}" ${S.sensitive_categories[k] ? 'checked' : ''} ${k === 'credentials' ? 'disabled' : ''}> ${SENS_INFO[k]}</label>`).join('');
   document.getElementById('companies').innerHTML = Object.keys(r.companies).map(k => `<label class="f">${k}
@@ -158,6 +181,9 @@ async function save(btn) {
   body.gmail_check_minutes = Math.max(2, parseInt(body.gmail_check_minutes || '10'));
   BOOLS.forEach(k => body[k] = document.getElementById(k).checked);
   body.sources = {}; document.querySelectorAll('[data-src]').forEach(el => body.sources[el.dataset.src] = el.checked);
+  const num = (id, d, lo, hi) => Math.min(hi, Math.max(lo, parseInt(document.getElementById(id).value || d) || d));
+  body.job_boards = { searches: lines(document.getElementById('jb-searches').value).slice(0, 6), max_pages: num('jb-pages', 2, 1, 5),
+                      min_hours: num('jb-hours', 4, 2, 168), hours_old: num('jb-old', 72, 24, 720) };
   body.sensitive_categories = {}; document.querySelectorAll('[data-sens]').forEach(el => body.sensitive_categories[el.dataset.sens] = el.checked);
   body.sensitive_categories.credentials = true;
   await busy(btn, async () => { await api('/api/settings', { method: 'POST', body }); toast('Settings saved'); load(); });

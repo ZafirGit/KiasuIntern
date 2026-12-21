@@ -182,6 +182,16 @@ CREATE TABLE IF NOT EXISTS input_requests (
     status TEXT DEFAULT 'pending',      -- pending/answered/skipped
     created_at TEXT NOT NULL
 );
+
+-- Opt-in job boards (LinkedIn / Indeed / JobStreet): the last run of each board, for the dashboard.
+CREATE TABLE IF NOT EXISTS source_status (
+    source TEXT PRIMARY KEY,            -- linkedin_search / indeed_search / jobstreet_search
+    status TEXT,                        -- running / ok / blocked / failed / not_installed
+    message TEXT,
+    counts TEXT,                        -- JSON: {search term: jobs found (or {"found", "total"})}
+    last_run TEXT,                      -- when it last started (UTC); limits how often it runs
+    last_ok TEXT
+);
 """
 
 
