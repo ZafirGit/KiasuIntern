@@ -36,6 +36,7 @@ start_windows.bat
 .venv\Scripts\python tests\test_core.py
 .venv\Scripts\python tests\test_tracker.py
 .venv\Scripts\python tests\test_boards.py
+.venv\Scripts\python tests\test_companies.py
 ```
 
 To set up by hand, `python -m venv .venv` works with the Anaconda Python. Then run `.venv\Scripts\pip install -r requirements.txt` and `.venv\Scripts\python -m playwright install chromium`.
@@ -67,7 +68,9 @@ app/
                    jobboards.py (opt-in LinkedIn + Indeed via python-jobspy; shared pacing, status and block handling),
                    jobstreet.py (opt-in JobStreet search; all page parsing in parse_results()),
                    sources.py (Greenhouse, Lever, Ashby, SmartRecruiters + the SCRAPERS list), career_sites.py (Workday, SuccessFactors, Workable, Amazon),
-                   companies.py (career sites to check, links to check by hand), common.py, pipeline in __init__.py
+                   companies.py (career sites to check, 50 suggested ones, links to check by hand), common.py, pipeline in __init__.py,
+                   coverage.py (last result per company, table board_status), discover.py (finds companies from stored postings with one web
+                   search each; table company_suggestions; nothing joins the scrape until the owner approves it in Settings)
   applications.py  Job Tracker; for a linked posting the status and notes live in jobs.app_status and jobs.notes (always change the status with set_job_status)
   gmail.py         read-only Gmail: OAuth sign-in, reply matching and rule-based sorting (no AI). The sign-in token is in .env
   notify.py        Windows notifications
@@ -78,7 +81,7 @@ app/
   agent/           browser.py (launch), fields.py (form extraction, sensitive-field rules), runner.py (agent queue and flow)
 templates/         Jinja pages: jobs, job, tracker (list), tracked_job (one job, with tabs), agents, contacts, emails, profile, settings, base
 static/            app.js (API helpers, SGT date formatting, status labels, agent badge), outreach.js (contacts and emails, shared by three pages), app.css
-tests/             test_core.py, test_tracker.py (Gmail and web pages are faked), test_boards.py (job boards, faked) and mock_site/ (demo posting + application form)
+tests/             test_core.py, test_tracker.py (Gmail and web pages are faked), test_boards.py (job boards, faked), test_companies.py (coverage and suggestions, faked) and mock_site/ (demo posting + application form)
 simulator/         separate practice app: app.py (FastAPI, port 8770), flows.py (the flows), templates/, static/
 scripts/           Windows/macOS auto-start and scheduled-scrape helpers
 data/              runtime only (db, uploads, outputs, screenshots, browser profiles); gitignored
@@ -105,7 +108,7 @@ data/              runtime only (db, uploads, outputs, screenshots, browser prof
    - Never return keys from the API.
    - Never commit `.env`.
 6. **Job boards (LinkedIn, Indeed, JobStreet) are opt-in, logged-out and slow.** The owner chose this for personal use on 21 Dec 2026, knowing these sites' terms forbid scraping.
-   - Sources `jobspy` (LinkedIn + Indeed through python-jobspy) and `jobstreet_web` are off by default and switched on in Settings. Their postings use the source labels `linkedin_search`, `indeed_search` and `jobstreet_search`, and the same ids as the alert emails (`linkedin:<id>`), so the two merge.
+   - Sources `indeed_search`, `linkedin_search` (both through python-jobspy) and `jobstreet_web` are off by default and switched on in Settings. On 22 Dec 2026 the owner chose to keep only Indeed on: LinkedIn and JobStreet block the app, so their jobs come from alert emails and the companies' own sites. Their postings use the source labels `linkedin_search`, `indeed_search` and `jobstreet_search`, and the same ids as the alert emails (`linkedin:<id>`), so the two merge.
    - Logged-out only: never credentials, cookies, proxies or CAPTCHA workarounds. A block (403/429/999 or a CAPTCHA page) marks the source "blocked", it is skipped for 24 h and the rest of the run carries on.
    - A random 3–10 s pause between requests, a low page cap per search, and each source runs at most every 4 hours.
    - Store only title, company, location, link, posted date and a description snippet (at most 500 characters).
@@ -138,7 +141,8 @@ The app was built in a sandbox whose network blocked these services, so they hav
 - Workday sites other than OCBC. Workday answered "slow down" (429) during testing. All other sources were scraped for real on 20 Dec 2026.
 - Gmail: the Google sign-in, real replies, and the layout of real job-alert emails. Only tested with made-up messages (`tests/test_tracker.py`).
 - Real Gemini calls (no key in the sandbox): JSON-schema output, `thinking_level` config, and the model-fallback and error handling in `app/llm.py`.
-- Tavily/Brave web search, and fetching real company websites in `app/contacts.py`.
+- Brave web search, and fetching real company websites in `app/contacts.py`. (Tavily and `discover.py` were used for real on 22 Dec 2026.)
+- Workable with more than two companies: it answered "slow down" (429) on 22 Dec 2026 after many checks, so `scrape_workable` stops and resumes like Workday.
 - SMTP sending through Gmail with an app password (`app/outreach.py`).
 - Windows scripts: `setup_windows.bat`, `start_windows.bat` and the auto-start Task Scheduler script. (The app, the agents on the demo form and the notifications do run on Windows.)
 - Agents on real ATS sites (Workday, Greenhouse, Lever, etc.). They were only exercised on `tests/mock_site` and the simulator's look-alike flows (21 Dec 2026: every flow reached Submit or stopped only for sign-in or a consent box).

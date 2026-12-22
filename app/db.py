@@ -187,12 +187,39 @@ CREATE TABLE IF NOT EXISTS input_requests (
 
 -- Opt-in job boards (LinkedIn / Indeed / JobStreet): the last run of each board, for the dashboard.
 CREATE TABLE IF NOT EXISTS source_status (
-    source TEXT PRIMARY KEY,            -- linkedin_search / indeed_search / jobstreet_search
+    source TEXT PRIMARY KEY,            -- linkedin_search / indeed_search / jobstreet_search / email_alerts
     status TEXT,                        -- running / ok / blocked / failed / not_installed
     message TEXT,
     counts TEXT,                        -- JSON: {search term: jobs found (or {"found", "total"})}
     last_run TEXT,                      -- when it last started (UTC); limits how often it runs
     last_ok TEXT
+);
+
+-- What happened the last time each company's career site was read (Settings -> Company coverage).
+CREATE TABLE IF NOT EXISTS board_status (
+    board TEXT PRIMARY KEY,             -- same as jobs.board, e.g. greenhouse:stripe
+    status TEXT,                        -- ok / failed / waiting (not reached yet, goes first next time)
+    message TEXT,
+    jobs INTEGER,                       -- postings read
+    singapore INTEGER,                  -- of those, in your locations
+    matched INTEGER,                    -- of those, matching your keywords
+    last_checked TEXT,
+    last_ok TEXT
+);
+
+-- Companies you could add to the career sites to check. Nothing is added until you approve it.
+CREATE TABLE IF NOT EXISTS company_suggestions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    core TEXT UNIQUE NOT NULL,          -- the name without "Pte Ltd" etc., so a company is suggested once
+    name TEXT NOT NULL,
+    ats TEXT,                           -- greenhouse / lever / ... ; NULL if the app can't read its site
+    slug TEXT,
+    careers_url TEXT,
+    interns INTEGER DEFAULT 0,          -- Singapore internships in your roles when it was checked
+    roles INTEGER DEFAULT 0,            -- Singapore openings in your roles, internships included
+    example TEXT,
+    status TEXT NOT NULL,               -- suggested / added / dismissed / manual (check it yourself) / none (nothing useful found)
+    checked_at TEXT
 );
 """
 

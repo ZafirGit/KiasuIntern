@@ -60,7 +60,7 @@ You need about 15 minutes and an internet connection.
    Do **not** put your address, NRIC or similar here; the agents ask you for those each time and never store them.
 2. **Profile & voice → Master resume**: upload your full resume (PDF or DOCX). Check the extracted text and fix anything the PDF reader mangled. Save.
 3. **Profile & voice → Your writing voice**: add 2–5 pieces you wrote yourself (old cover letters, personal statements, essays, LinkedIn posts). Press **Analyse my voice**. You can edit the resulting style guide.
-4. **Settings**: review keywords, the timeframe and the morning scrape time. *Locations to keep* is set to Singapore. The company list already has about 120 employers that hire in Singapore; add or remove any. Save.
+4. **Settings**: review keywords, the timeframe and the morning scrape time. *Locations to keep* is set to Singapore. The company list already has about 120 employers that hire in Singapore; add or remove any. Save. Then look at **Suggested companies** further down and add the ones you like.
 5. **Postings → Scrape now**. The first scrape takes a while (it checks every portal and about 120 company career sites, with pauses so no site is overloaded). After that it runs every morning by itself.
 6. **Try an agent safely first**: on the **Agent Applications** page paste `http://127.0.0.1:8765/demo/posting.html` and press **Send agent**. It's a fake application form. Watch the browser window, answer its questions in the app, and see how the review step works. For harder practice forms, see *Practice sites for the agents* below.
 
@@ -170,20 +170,24 @@ Restart the app. Use an app password, never your normal Gmail password.
 | gradsingapore | Student and graduate job board. |
 | Job-alert emails | LinkedIn, Indeed, JobStreet, Glints and NodeFlair postings, read from the alert emails they send you (see below). |
 | Job boards (opt-in, off by default) | LinkedIn, Indeed and JobStreet search results, read without signing in (see below). |
-| Company career sites | About 120 tech employers with jobs in Singapore, such as GovTech, CSIT, Grab, Wise, NCS, OCBC, Singtel, Synapxe, ST Engineering, Razer, Intel, Stripe, Airwallex, OpenAI and Amazon. Edit the list in **Settings**. |
+| Company career sites | About 120 tech employers with jobs in Singapore, such as GovTech, CSIT, Grab, Wise, NCS, OCBC, Singtel, Synapxe, ST Engineering, Razer, Intel, Stripe, Airwallex, OpenAI and Amazon. Edit the list in **Settings**, or approve more under **Settings → Suggested companies**. |
 
-**LinkedIn, Indeed and JobStreet.** Their terms forbid automated visits, so the app never opens them. Instead, let them email you: on each site, search for your role with *Singapore* as the location, and turn on the **job alert** (daily, by email) to the Gmail you connected on the Job Tracker page. The daily scrape reads those emails and adds the postings. Open and apply to those yourself.
+**LinkedIn and JobStreet: use job-alert emails.** Both block automated visits, so let them email you instead. Connect Gmail (see *Optional: reply alerts with Gmail* above), then open **Settings → LinkedIn and JobStreet through job-alert emails**. It has a link to each of your searches; turn on a daily email **job alert** there, sent to the same Gmail. The daily scrape reads those emails and adds the postings, and the page shows how many emails and jobs came from each site. Open and apply to those yourself.
+
+**Suggested companies.** **Settings → Suggested companies** starts with 50 companies that were hiring in Singapore for tech roles on 22 Dec 2026, 16 of them with internships. *Add* puts a company in the daily scrape and *Hide* removes the suggestion; nothing is added without you. **Find more companies** looks up the companies in your own postings (up to 50 at a time, one web search each, so it needs `TAVILY_API_KEY`) and suggests the ones whose career site the app can read. The others appear under *Check these yourself*.
+
+**Company coverage.** **Settings → Company coverage** shows which career sites were read last time, which failed and why, and which are waiting.
 
 **Job boards (opt-in).** You can also let the app read LinkedIn, Indeed and JobStreet search results directly. These sites' terms forbid it, so it is off by default and deliberately slow. Turn it on in **Settings → Job boards (opt-in)**:
-* *LinkedIn + Indeed* uses the JobSpy library (installed by setup). *JobStreet* reads its search page in a hidden browser.
+* Each site has its own switch. *Indeed* works. *LinkedIn* blocks the app after a few requests and *JobStreet* has blocked every one, so leave those two off and use alert emails. Indeed and LinkedIn use the JobSpy library (installed by setup); JobStreet reads its search page in a hidden browser.
 * It never signs in or uses your cookies. It pauses 3–10 seconds between requests, reads a few pages per search (you choose the searches), and runs each board at most every 4 hours: during the morning scrape, or with **Run now** on the Postings page.
 * It keeps only the title, company, location, link, posted date and a short snippet, and skips postings you already have from an alert email or another source.
-* The **Job boards** card on Postings shows each board's last run, how many jobs each search found and whether it worked. If a site blocks the app, that board shows *Blocked*, is skipped for a day, and the rest of the scrape carries on. JobStreet currently blocks automated browsers, so expect *Blocked* there; its postings still come through your alert emails.
+* The **Job boards** card on Postings shows each board's last run, how many jobs each search found and whether it worked. If a site blocks the app, that board shows *Blocked*, is skipped for a day, and the rest of the scrape carries on.
 * Agents still never open these sites. Open the link and apply yourself.
 
 **Companies the app can't read.** DBS and Thales ask automated visitors to stay out. Google, Microsoft, Apple, ByteDance, TikTok, Shopee, Garena and Trip.com only work in a real browser. **Settings → Check these yourself** has links to all of them.
 
-Scraping runs once a day, with delays between requests. It doesn't use the AI. Workday career sites limit visitors, so on some days only part of them are read; the rest go first the next day.
+Scraping runs once a day, with delays between requests. It doesn't use the AI. Workday and Workable limit visitors, so on some days only part of their companies are read; the rest go first the next day.
 
 How the statuses work:
 
@@ -197,7 +201,7 @@ About posting times: MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruite
 ## Troubleshooting
 
 * **“Could not start a browser”**: run `.venv\Scripts\python -m playwright install chromium` (Windows) or `.venv/bin/python -m playwright install chromium` (Mac) inside the folder. Or choose *Microsoft Edge* / *Google Chrome* under **Settings → Agents → Browser**.
-* **A source shows errors in Settings → Recent scrapes**: hover the error count to see why. “board not found” means a company moved job-board provider; remove it from the list.
+* **A source shows errors in Settings → Recent scrapes**: look at **Settings → Company coverage** to see which company failed and why. “board not found” means a company moved job-board provider; remove it from the list.
 * **Settings says the AI isn't set up**: check the file is named exactly `.env` (not `.env.txt`; in File Explorer turn on *View → File name extensions*), the line is `GEMINI_API_KEY=AIza...`, and restart the app.
 * **“Google rejected GEMINI_API_KEY”**: the key was mistyped or deleted. Create a new one at <https://aistudio.google.com/apikey>.
 * **“rate limit” / “quota” from Gemini**: the free tier allows only so many requests per minute and per day. Wait a minute (or until tomorrow for the daily limit) and try again.

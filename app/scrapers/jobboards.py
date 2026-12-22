@@ -27,8 +27,8 @@ BLOCK_HOURS = 24           # wait this long after a board blocks us
 BLOCK_RE = re.compile(r"\b(403|429|999)\b|blocked|captcha|too many requests|access denied|rate.?limit", re.I)
 
 BOARDS = {  # board -> (label, the settings switch that turns it on)
-    "linkedin_search": ("LinkedIn", "jobspy"),
-    "indeed_search": ("Indeed", "jobspy"),
+    "indeed_search": ("Indeed", "indeed_search"),
+    "linkedin_search": ("LinkedIn", "linkedin_search"),
     "jobstreet_search": ("JobStreet", "jobstreet_web"),
 }
 DEFAULTS = {"searches": ["software engineer intern", "data intern", "cybersecurity intern"],
@@ -217,6 +217,9 @@ def jobspy_work(site: str, settings: dict, log: Log) -> Work:
     return work
 
 
-def scrape_jobspy(ctx: dict, log: Log, force: bool = False) -> Iterator[Batch]:
-    for site in ("linkedin", "indeed"):
-        yield from run_board(f"{site}_search", ctx["settings"], log, jobspy_work(site, ctx["settings"], log), force)
+def scrape_indeed(ctx: dict, log: Log, force: bool = False) -> Iterator[Batch]:
+    yield from run_board("indeed_search", ctx["settings"], log, jobspy_work("indeed", ctx["settings"], log), force)
+
+
+def scrape_linkedin(ctx: dict, log: Log, force: bool = False) -> Iterator[Batch]:
+    yield from run_board("linkedin_search", ctx["settings"], log, jobspy_work("linkedin", ctx["settings"], log), force)

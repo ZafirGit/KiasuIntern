@@ -57,13 +57,20 @@ def days_ago(text: str) -> str | None:
     return None if n is None else (datetime.now(SGT).date() - timedelta(days=n)).isoformat()
 
 
-def scrape_workday(ctx: dict, log: Log) -> Iterator[Batch]:
-    entries = ctx["boards"].get("workday", [])
-    # Start with the sites that weren't reached last time.
-    row = db.query_one("SELECT value FROM settings WHERE key='workday_next'")
+def _start_where_stopped(ats: str, entries: list[str]) -> list[str]:
+    """Puts the companies that weren't reached last time first."""
+    row = db.query_one("SELECT value FROM settings WHERE key=?", (f"{ats}_next",))
     nxt = db.jloads(row["value"], "") if row else ""
-    if nxt in entries:
-        entries = entries[entries.index(nxt):] + entries[:entries.index(nxt)]
+    return entries[entries.index(nxt):] + entries[:entries.index(nxt)] if nxt in entries else entries
+
+
+def _save_stop(ats: str, entry: str) -> None:
+    db.execute("INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+               (f"{ats}_next", json.dumps(entry)))
+
+
+def scrape_workday(ctx: dict, log: Log) -> Iterator[Batch]:
+    entries = _start_where_stopped("workday", ctx["boards"].get("workday", []))
     stopped_at = ""
     with client() as c:
         for entry in entries:
@@ -75,14 +82,14 @@ def scrape_workday(ctx: dict, log: Log) -> Iterator[Batch]:
                 left = len(entries) - entries.index(entry)
                 b.error, b.complete = f"Workday asked us to slow down: {left} company sites not read today, they go first next time", False
                 b.postings = []
+                b.waiting = [f"workday:{e.lower()}" for e in entries[entries.index(entry):]]
                 log(f"workday: {b.error}")
                 yield b
                 break
             except Exception as e:  # noqa: BLE001
                 b.error = f"{entry}: {e}"
             yield b
-    db.execute("INSERT INTO settings(key, value) VALUES('workday_next', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-               (json.dumps(stopped_at),))
+    _save_stop("workday", stopped_at)
 
 
 def _read_workday(ctx: dict, c: httpx.Client, entry: str, b: Batch) -> None:
@@ -160,14 +167,17 @@ def scrape_successfactors(ctx: dict, log: Log) -> Iterator[Batch]:
 def _sf_posting(host: str, href: str, title: str, location: str, posted: str | None = None) -> Posting:
     url = urljoin(f"https://{host}/", href)
     jid = url.rstrip("/").rsplit("/", 1)[-1]
+    location = re.sub(r"(^|, )SG$", r"\1Singapore", location.strip())  # "Braddell, SG"
+    if location == "Singapore, Singapore":
+        location = "Singapore"
     return Posting(uid=f"successfactors:{host}:{jid}", source="successfactors", board=f"successfactors:{host}", external_id=jid,
                    company=display_name(host), title=title, url=url, apply_url=url, location=location, posted_at=posted)
 
 
 def _sf_search(c: httpx.Client, host: str, b: Batch) -> bool:
     """Career sites with a plain results table. Returns False if this site doesn't have one."""
-    seen = set()
-    for start in range(0, 500, 25):
+    seen, start, page_size = set(), 0, 0  # sites show 10 or 25 jobs per page
+    while start < 500:
         r = polite_get(c, f"https://{host}/search/", delay=0.7,
                        params={"q": "intern", "locationsearch": "Singapore", "startrow": start})
         r.raise_for_status()
@@ -186,8 +196,10 @@ def _sf_search(c: httpx.Client, host: str, b: Batch) -> bool:
                 posted = None
             b.postings.append(_sf_posting(host, a["href"], a.get_text(" ", strip=True),
                                           re.sub(r"\s+", " ", loc.get_text(" ", strip=True)) if loc else "Singapore", posted))
-        if not fresh or len(rows) < 25:
+        page_size = page_size or len(rows)
+        if not fresh or len(rows) < min(page_size, 10):
             return bool(seen)
+        start += len(rows)
     b.complete = False
     return True
 
@@ -230,11 +242,21 @@ def _sf_detail(c: httpx.Client, p: Posting) -> None:
 
 # ------------------------------------------------------------------ Workable
 def scrape_workable(ctx: dict, log: Log) -> Iterator[Batch]:
+    entries = _start_where_stopped("workable", ctx["boards"].get("workable", []))
+    stopped_at = ""
     with client() as c:
-        for slug in ctx["boards"].get("workable", []):
+        for slug in entries:
             b = Batch(source="workable", board=f"workable:{slug.lower()}")
             try:
-                r = polite_get(c, f"https://apply.workable.com/api/v1/widget/accounts/{slug}", delay=0.7, params={"details": "true"})
+                time.sleep(3)  # Workable also limits visitors across all companies
+                r = c.get(f"https://apply.workable.com/api/v1/widget/accounts/{slug}", params={"details": "true"})
+                if r.status_code == 429:
+                    stopped_at, left = slug, entries[entries.index(slug):]
+                    b.error = f"Workable asked us to slow down: {len(left)} companies not read today, they go first next time"
+                    b.waiting = [f"workable:{s.lower()}" for s in left]
+                    log(f"workable: {b.error}")
+                    yield b
+                    break
                 if r.status_code == 404:
                     b.error = f"{slug}: company not found"
                     yield b
@@ -253,6 +275,8 @@ def scrape_workable(ctx: dict, log: Log) -> Iterator[Batch]:
             except Exception as e:  # noqa: BLE001
                 b.error = f"{slug}: {e}"
             yield b
+    if len(entries) > 1:  # not when Settings checks one suggested company
+        _save_stop("workable", stopped_at)
 
 
 # -------------------------------------------------------------------- Amazon

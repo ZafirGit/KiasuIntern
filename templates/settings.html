@@ -50,7 +50,9 @@
       <h2>Sources</h2>
       <div id="sources"></div>
       <h3>Job boards (opt-in)</h3>
-      <p class="muted small" style="margin-top:0">Reads search results from LinkedIn, Indeed and JobStreet without signing in. These sites'
+      <p class="muted small" style="margin-top:0">Reads search results from these sites without signing in. <b>Indeed</b> works.
+        LinkedIn blocks the app after a few requests and JobStreet blocks every one, so use their
+        <a href="#alerts">job-alert emails</a> instead. These sites'
         terms forbid automated reading, so they are off by default and run slowly: a 3–10 second pause between requests, a few pages per
         search, and each board at most every few hours. If a site blocks it, that board is skipped for a day and the rest of the scrape
         carries on. Agents still never open these sites: you apply through the link yourself.</p>
@@ -67,10 +69,6 @@
         Only Singapore roles are kept.</p>
       <div class="grid2" id="companies"></div>
       <div class="row" style="margin-top:8px"><button class="sm" onclick="saveCompanies(this)">Save company lists</button></div>
-      <h3>Check these yourself</h3>
-      <p class="muted small" style="margin-top:0">Their own career sites can't be read by this app. Some of their roles still arrive through
-        MyCareersFuture, INTERNSG and your job-alert emails.</p>
-      <div id="check-yourself" class="small"></div>
     </div>
 
     <div class="panel">
@@ -104,6 +102,33 @@
   </div>
 </div>
 
+<div class="panel" id="alerts">
+  <h2>LinkedIn and JobStreet through job-alert emails</h2>
+  <p class="muted small">These sites email you new jobs, and the app reads the jobs from those emails. Nothing is scraped, so nothing gets blocked.</p>
+  <div id="alerts-body"></div>
+</div>
+
+<div class="panel" id="suggested">
+  <div class="row"><h2 class="grow" style="margin:0">Suggested companies</h2>
+    <button class="sm" id="find-btn" onclick="findCompanies(this)">Find more companies</button>
+    <button class="sm primary" id="add-all" onclick="decideAll(this)">Add all</button></div>
+  <p class="muted small">Companies hiring in Singapore for your roles, whose own career site the app can read. Nothing is added until you
+    approve it; added companies are read in every scrape. <span id="find-note"></span></p>
+  <div id="find-state" class="small"></div>
+  <div id="suggested-body" class="scroll-table"></div>
+</div>
+
+<div class="panel" id="coverage">
+  <h2>Company coverage</h2>
+  <p class="muted small">What happened the last time each company's career site was read.</p>
+  <div class="row" id="cov-filters" style="gap:6px;margin-bottom:8px"></div>
+  <div id="cov-body" class="scroll-table"></div>
+  <h3>Check these yourself</h3>
+  <p class="muted small" style="margin-top:0">The app can't read these companies' own career sites. Some of their roles still arrive through
+    MyCareersFuture, INTERNSG and your job-alert emails.</p>
+  <div id="check-yourself" class="small"></div>
+</div>
+
 <script>
 let S;
 const SOURCE_INFO = {
@@ -122,8 +147,9 @@ const SOURCE_INFO = {
   amazon: "Amazon's own career site.",
 };
 const BOARD_INFO = {
-  jobspy: ['LinkedIn + Indeed', 'Search results from both sites through the JobSpy library. LinkedIn results come without a description.'],
-  jobstreet_web: ['JobStreet', 'Search results from sg.jobstreet.com, read in a hidden browser. JobStreet often blocks automated visitors.'],
+  indeed_search: ['Indeed', 'Search results through the JobSpy library.'],
+  linkedin_search: ['LinkedIn', 'Blocks the app after a few requests. Results come without a description.'],
+  jobstreet_web: ['JobStreet', 'Has blocked the app every time so far.'],
 };
 const SENS_INFO = {
   address: 'Home address and postal code', government_id: 'NRIC / FIN / passport / other ID numbers', date_of_birth: 'Date of birth',
@@ -154,7 +180,7 @@ async function load() {
     <input type="checkbox" data-sens="${k}" ${S.sensitive_categories[k] ? 'checked' : ''} ${k === 'credentials' ? 'disabled' : ''}> ${SENS_INFO[k]}</label>`).join('');
   document.getElementById('companies').innerHTML = Object.keys(r.companies).map(k => `<label class="f">${k}
     <textarea data-ats="${k}" class="code" style="min-height:120px">${esc(r.companies[k].join('\n'))}</textarea></label>`).join('');
-  document.getElementById('check-yourself').innerHTML = r.check_yourself.map(c => `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.name)} ↗</a>`).join(' &nbsp;·&nbsp; ');
+  CHECK = r.check_yourself;
   document.getElementById('env-path').textContent = r.env_file;
   const ok = t => `<span class="pill ok">${t}</span>`, warn = t => `<span class="pill warn">${t}</span>`;
   const ai = r.ai || {};
@@ -193,8 +219,92 @@ async function testNotify(btn) { await busy(btn, async () => { await api('/api/n
 
 async function saveCompanies(btn) {
   const body = {}; document.querySelectorAll('[data-ats]').forEach(el => body[el.dataset.ats] = lines(el.value));
-  await busy(btn, async () => { await api('/api/companies', { method: 'POST', body }); toast('Company lists saved'); });
+  await busy(btn, async () => { await api('/api/companies', { method: 'POST', body }); toast('Company lists saved'); loadCoverage(); });
 }
-load();
+
+// ---- job-alert emails, suggested companies and coverage
+let CHECK = [], COV = [], covFilter = '', SUG = [];
+const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)} ↗</a>`;
+const ALERT_SITES = {
+  linkedin: ['LinkedIn', q => `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(q)}&location=Singapore`, 'sign in, open a search and switch on “Set alert”'],
+  jobstreet: ['JobStreet', q => `https://sg.jobstreet.com/${q.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-jobs`, 'sign in, open a search and save it with email alerts on'],
+  indeed: ['Indeed', q => `https://sg.indeed.com/jobs?q=${encodeURIComponent(q)}&l=Singapore`, 'open a search and enter your email to get new jobs'],
+};
+
+function showAlerts(r) {
+  const c = r.alerts ? JSON.parse(r.alerts.counts || '{}') : {};
+  const gm = r.gmail.connected ? '<span class="pill ok">Gmail connected</span>'
+    : `<span class="pill warn">Gmail not connected</span> ${r.gmail.configured ? 'Press <b>Connect Gmail</b> on the <a href="/tracker">Job Tracker</a> page.'
+      : 'Until it is, no alert emails can be read. Follow <b>Optional: reply alerts with Gmail</b> in README.md, then connect on the <a href="/tracker">Job Tracker</a> page.'}`;
+  const rows = Object.entries(ALERT_SITES).map(([k, [name, url, how]]) => {
+    const n = c[k];
+    const seen = !r.gmail.connected || !n ? '<span class="pill est">Not checked yet</span>'
+      : !n.emails ? '<span class="pill warn">No emails found. Is the alert on?</span>'
+      : !n.with_jobs ? `<span class="pill warn">${n.emails} emails, but no jobs the app could read</span>`
+      : `<span class="pill ok">${n.jobs} jobs in ${n.with_jobs} emails</span>`;
+    return `<tr><td><b>${name}</b></td><td>${seen}</td><td>${r.searches.map(q => link(url(q), q)).join(' &nbsp;·&nbsp; ')}<div class="muted small">To turn on an alert: ${how}.</div></td></tr>`;
+  }).join('');
+  document.getElementById('alerts-body').innerHTML = `<div class="row small"><div class="grow"><b>1.</b> ${gm}</div>
+      <button class="sm" ${r.gmail.connected ? '' : 'disabled'} onclick="checkAlerts(this)">Check alert emails now</button></div>
+    <p class="small"><b>2.</b> Turn on a daily email alert for each search, sent to the same Gmail address:</p>
+    <div class="scroll-table"><table><tr><th>Site</th><th>Last 30 days</th><th>Your searches</th></tr>${rows}</table></div>
+    ${r.alerts && r.alerts.last_run ? `<p class="muted small">Last checked ${fmtTime(r.alerts.last_run)} SGT</p>` : ''}`;
+}
+async function checkAlerts(btn) {
+  await busy(btn, async () => { const r = await api('/api/job_boards/run', { method: 'POST', body: { source: 'email_alerts' } });
+    toast(r.started ? 'Checking your alert emails' : 'A scrape is already running'); setTimeout(loadCoverage, 8000); });
+}
+
+const COV_STATE = { failed: ['bad', 'Failed'], waiting: ['warn', 'Waiting'], never: ['est', 'Not read yet'], ok: ['ok', 'Read'], off: ['est', 'Source off'] };
+function showCoverage() {
+  const n = {}; COV.forEach(c => n[c.status] = (n[c.status] || 0) + 1);
+  document.getElementById('cov-filters').innerHTML = [['', `All ${COV.length}`], ...Object.keys(COV_STATE).filter(k => n[k]).map(k => [k, `${COV_STATE[k][1]} ${n[k]}`])]
+    .map(([k, t]) => `<button class="sm ${covFilter === k ? 'primary' : ''}" aria-pressed="${covFilter === k}" onclick="covFilter='${k}';showCoverage()">${t}</button>`).join('');
+  const rows = COV.filter(c => !covFilter || c.status === covFilter);
+  document.getElementById('cov-body').innerHTML = `<table><tr><th>Company</th><th>Status</th><th>In Singapore</th><th>Match your keywords</th><th>Last read</th></tr>${rows.map(c => {
+    const [cls, t] = COV_STATE[c.status] || ['', c.status];
+    return `<tr><td><b>${esc(c.name)}</b><div class="muted small">${esc(SOURCES[c.ats] || c.ats)}${c.ats === 'amazon' ? '' : ' · ' + esc(c.entry)}</div></td>
+      <td><span class="pill ${cls}">${t}</span>${c.message && ['failed', 'waiting'].includes(c.status) ? `<div class="muted small">${esc(c.message)}</div>` : ''}</td>
+      <td>${c.singapore ?? '–'}</td><td>${c.matched ?? '–'}</td><td>${c.last_ok ? fmtTime(c.last_ok) : 'Never'}</td></tr>`; }).join('')}</table>`;
+}
+async function loadCoverage() {
+  const r = await api('/api/coverage');
+  COV = r.companies; showCoverage(); showAlerts(r);
+}
+
+async function loadSuggestions() {
+  const r = await api('/api/companies/suggestions');
+  SUG = r.suggested;
+  document.getElementById('add-all').style.display = SUG.length ? '' : 'none';
+  document.getElementById('add-all').textContent = `Add all ${SUG.length}`;
+  document.getElementById('find-btn').disabled = r.running || !r.waiting || !r.search_provider;
+  document.getElementById('find-note').textContent = !r.search_provider ? 'Finding more needs a free TAVILY_API_KEY in .env.'
+    : r.waiting ? `${r.waiting} more companies from your postings can be looked up: up to 50 at a time, one web search each.` : 'Every company in your postings has been looked up.';
+  document.getElementById('find-state').innerHTML = r.running ? `<span class="pill todo">Looking up companies: ${r.done} of ${r.total}, ${r.found} found</span>`
+    : r.error ? `<span class="pill bad">${esc(r.error)}</span>` : '';
+  document.getElementById('suggested-body').innerHTML = SUG.length ? `<table><tr><th>Company</th><th>Hiring in Singapore for your roles</th><th>Checked</th><th></th></tr>${SUG.map(c => `<tr>
+      <td><b>${link(c.careers_url, c.name)}</b><div class="muted small">${esc(SOURCES[c.ats] || c.ats)}</div></td>
+      <td>${c.interns ? `<span class="pill ok">${c.interns} internship${c.interns > 1 ? 's' : ''}</span>` : ''}${c.roles - c.interns > 0 ? `<span class="pill">${c.roles - c.interns} other job${c.roles - c.interns > 1 ? 's' : ''}</span>` : ''}
+        ${c.example ? `<div class="muted small">e.g. ${esc(c.example)}</div>` : c.ats === 'workday' ? '<div class="muted small">Not counted: Workday sites are read slowly</div>' : ''}</td>
+      <td class="small">${fmtDate(c.checked_at)}</td>
+      <td style="white-space:nowrap"><button class="sm" onclick="decide([${c.id}], 'add', this)">Add</button> <button class="sm" onclick="decide([${c.id}], 'dismiss', this)">Hide</button></td></tr>`).join('')}</table>`
+    : '<span class="muted small">No suggestions waiting.</span>';
+  document.getElementById('check-yourself').innerHTML = [...CHECK, ...r.manual.map(m => ({ name: m.name, url: m.careers_url }))].map(c => link(c.url, c.name)).join(' &nbsp;·&nbsp; ');
+  if (r.running) setTimeout(loadSuggestions, 2500);
+}
+async function decide(ids, action, btn) {
+  await busy(btn, async () => { const r = await api('/api/companies/suggestions', { method: 'POST', body: { ids, action } });
+    toast(action === 'add' ? `Added ${r.changed}. They are read in the next scrape.` : 'Hidden'); });
+  if (action === 'add') await load();
+  loadSuggestions(); loadCoverage();
+}
+async function decideAll(btn) {
+  if (confirm(`Add all ${SUG.length} companies to the career sites to check?`)) await decide(SUG.map(c => c.id), 'add', btn);
+}
+async function findCompanies(btn) {
+  await busy(btn, async () => { await api('/api/companies/find', { method: 'POST' }); });
+  loadSuggestions();
+}
+load().then(() => { loadSuggestions(); loadCoverage(); });
 </script>
 {% endblock %}

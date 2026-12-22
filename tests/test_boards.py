@@ -86,14 +86,14 @@ def test_helpers():
 
 
 def test_jobspy_run():
-    s = settings_with(jobspy=True)
+    s = settings_with(indeed_search=True, linkedin_search=True)
     # The same LinkedIn job already came in through an alert email: it must merge, not duplicate.
     db.execute("INSERT INTO jobs(uid, source, company, title, url, location, first_seen, last_seen, source_active) "
                "VALUES('linkedin:4012345678','linkedin','Kopi Systems','Software Engineer Intern',"
                "'https://www.linkedin.com/jobs/view/4012345678/','Singapore',?,?,1)", (db.now_iso(), db.now_iso()))
     CALLS.clear()
-    summary = scrapers.run_scrape("test", only=["jobspy"])
-    src = summary["sources"]["jobspy"]
+    summary = scrapers.run_scrape("test", only=["indeed_search", "linkedin_search"])
+    src = {k: sum((v[k] for v in summary["sources"].values()), type(v0[k])()) for v0 in [summary["sources"]["indeed_search"]] for k in ("errors", "new")}
     rows = db.query("SELECT uid, source, company, title, posted_at, description FROM jobs ORDER BY uid")
     uids = [r["uid"] for r in rows]
     assert uids == ["indeed:0123456789abcdef", "linkedin:4012345678"], uids  # KL dropped, company+title duplicate dropped
@@ -113,22 +113,21 @@ def test_jobspy_run():
 
     # A second run straight away is skipped: at most every few hours.
     CALLS.clear()
-    scrapers.run_scrape("test", only=["jobspy"])
+    scrapers.run_scrape("test", only=["indeed_search", "linkedin_search"])
     assert CALLS == [] and st["linkedin_search"]["next_allowed"]
 
 
 def test_blocked_and_crash():
-    settings_with(jobspy=True)
+    settings_with(indeed_search=True, linkedin_search=True)
     db.execute("DELETE FROM source_status")
     BEHAVIOUR.update(linkedin="blocked", indeed="crash")
     CALLS.clear()
-    summary = scrapers.run_scrape("test", only=["jobspy"])  # must not raise
+    summary = scrapers.run_scrape("test", only=["indeed_search", "linkedin_search"])  # must not raise
     st = {b["board"]: b for b in JB.overview(get_settings())}
     assert st["linkedin_search"]["status"] == "blocked" and "429" in st["linkedin_search"]["message"]
     assert len([c for c in CALLS if c[0] == "linkedin"]) == 1          # stopped at the first block
     assert st["indeed_search"]["status"] == "failed" and "site changed" in st["indeed_search"]["message"]
-    errs = summary["sources"]["jobspy"]["errors"]
-    assert any(e.startswith("blocked") for e in errs) and len(errs) == 2
+    assert summary["sources"]["linkedin_search"]["errors"][0].startswith("blocked") and len(summary["sources"]["indeed_search"]["errors"]) == 1
     # Blocked boards wait 24 hours, not the usual 4.
     nxt = datetime.fromisoformat(st["linkedin_search"]["next_allowed"])
     assert nxt - datetime.now(timezone.utc) > timedelta(hours=23)
@@ -136,7 +135,7 @@ def test_blocked_and_crash():
     saved = sys.modules.pop("jobspy")
     db.execute("DELETE FROM source_status")
     sys.modules["jobspy"] = None  # makes "from jobspy import ..." raise ImportError
-    scrapers.run_scrape("test", only=["jobspy"])
+    scrapers.run_scrape("test", only=["indeed_search", "linkedin_search"])
     assert JB.get_status("linkedin_search")["status"] == "not_installed"
     sys.modules["jobspy"] = saved
     BEHAVIOUR.update(linkedin="ok", indeed="ok")
@@ -144,8 +143,33 @@ def test_blocked_and_crash():
 
 def test_off_by_default():
     from app.settings import DEFAULTS
-    assert DEFAULTS["sources"]["jobspy"] is False and DEFAULTS["sources"]["jobstreet_web"] is False
-    assert list(sources.SCRAPERS).index("jobspy") < list(sources.SCRAPERS).index("email_alerts")
+    for board in scrapers.BOARD_SOURCES:
+        assert DEFAULTS["sources"][board] is False
+        assert list(sources.SCRAPERS).index(board) < list(sources.SCRAPERS).index("email_alerts")
+
+
+def test_separate_switches():
+    """Indeed can run on its own, and the old shared switch is carried over once."""
+    settings_with(indeed_search=True)
+    db.execute("DELETE FROM source_status")
+    CALLS.clear()
+    scrapers.run_scrape("test")
+    assert {c[0] for c in CALLS} == {"indeed"}
+
+    from app.settings import upgrade
+    def stored(**src):
+        db.execute("DELETE FROM settings")
+        db.execute("INSERT INTO settings(key, value) VALUES('settings', ?)", (json.dumps({"sources": src, "keywords": ["x intern"]}),))
+        upgrade()
+        return get_settings()
+    s = stored(jobspy=True, jobstreet_web=True, greenhouse=False)
+    assert s["sources"]["indeed_search"] and not s["sources"]["linkedin_search"] and not s["sources"]["jobstreet_web"]
+    assert s["sources"]["greenhouse"] is False and s["keywords"] == ["x intern"]
+    update_settings({"sources": {**s["sources"], "linkedin_search": True}})
+    upgrade()  # only once: turning LinkedIn on again sticks
+    assert get_settings()["sources"]["linkedin_search"] is True
+    assert not stored(jobspy=False)["sources"]["indeed_search"]
+    db.execute("DELETE FROM settings")
 
 
 # ------------------------------------------------------------------ JobStreet (fake browser page)
@@ -256,7 +280,7 @@ def test_jobstreet_run():
 
 def test_other_sources_unaffected():
     """A blocked board never stops the other sources in the same run."""
-    s = settings_with(jobspy=True, jobstreet_web=True)
+    s = settings_with(indeed_search=True, linkedin_search=True, jobstreet_web=True)
     db.execute("DELETE FROM source_status")
     use_page(FakePage([], status=403))
     BEHAVIOUR.update(linkedin="ok", indeed="ok")
@@ -267,6 +291,6 @@ def test_other_sources_unaffected():
 
 
 if __name__ == "__main__":
-    test_helpers(); test_jobspy_run(); test_blocked_and_crash(); test_off_by_default()
+    test_helpers(); test_jobspy_run(); test_blocked_and_crash(); test_off_by_default(); test_separate_switches()
     test_jobstreet_parse(); test_jobstreet_run(); test_other_sources_unaffected()
     print("all tests passed")

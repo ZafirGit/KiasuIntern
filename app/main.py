@@ -22,7 +22,7 @@ from .config import ROOT, SCREENSHOT_DIR, UPLOAD_DIR
 from .matching import internship_period, location_allowed, match_keywords, posting_status
 from .scrapers.companies import CHECK_YOURSELF
 from .settings import (DEFAULTS, get_companies, get_profile, get_settings, set_companies, update_profile,
-                       update_settings)
+                       update_settings, upgrade)
 
 scheduler = BackgroundScheduler()
 
@@ -68,6 +68,8 @@ def _catch_up() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    upgrade()
+    scrapers.discover.seed()
     runner.recover_stale_runs()
     applications.backfill()
     rematch()  # applies current keyword/location rules to postings stored by older versions
@@ -328,10 +330,12 @@ def api_job_boards():
 def api_job_boards_run(body: dict = Body(...)):
     """Run one opt-in job board now (still at most every few hours: a board that ran recently is skipped)."""
     src = body.get("source")
-    if src not in scrapers.BOARD_SOURCES:
+    if src not in (*scrapers.BOARD_SOURCES, "email_alerts"):
         raise HTTPException(400, "Unknown job board")
     if not (get_settings().get("sources") or {}).get(src):
-        raise HTTPException(400, "Turn this job board on in Settings first")
+        raise HTTPException(400, "Turn this source on in Settings first")
+    if src == "email_alerts" and not gmail.connected():
+        raise HTTPException(400, "Connect Gmail on the Job Tracker page first")
     started = scrapers.run_scrape_async(f"manual: {src}", only=[src])
     return {"started": started, **scrapers.state()}
 
@@ -383,6 +387,37 @@ def rematch() -> int:
 def api_companies(body: dict = Body(...)):
     set_companies(body)
     return {"ok": True, "companies": get_companies()}
+
+
+@app.get("/api/coverage")
+def api_coverage():
+    """What happened the last time each company's career site was read, and how the job-alert emails are doing."""
+    s = get_settings()
+    return {"companies": scrapers.coverage.overview(get_companies(), s.get("sources") or {}),
+            "alerts": db.query_one("SELECT message, counts, last_run FROM source_status WHERE source='email_alerts'"),
+            "gmail": gmail.status(), "searches": (s.get("job_boards") or {}).get("searches") or []}
+
+
+@app.get("/api/companies/suggestions")
+def api_suggestions():
+    return {**scrapers.discover.suggestions(), "search_provider": contacts.search_provider()}
+
+
+@app.post("/api/companies/find")
+def api_companies_find():
+    """Look for the career sites of up to 50 companies from your postings (one web search each)."""
+    if not contacts.search_provider():
+        raise HTTPException(400, "Add a free TAVILY_API_KEY to .env first, then restart the app")
+    return {"started": scrapers.discover.run_async(50)}
+
+
+@app.post("/api/companies/suggestions")
+def api_suggestions_decide(body: dict = Body(...)):
+    """{"ids": [1, 2], "action": "add" | "dismiss"}. Companies are only ever added here, after you approve them."""
+    if body.get("action") not in ("add", "dismiss"):
+        raise HTTPException(400, "action must be add or dismiss")
+    ids = [int(i) for i in body.get("ids") or []]
+    return {"changed": scrapers.discover.decide(ids, body["action"] == "add")}
 
 
 # ----------------------------------------------------------------- profile

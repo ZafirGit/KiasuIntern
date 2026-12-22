@@ -16,7 +16,7 @@ from typing import Iterator
 from .base import Posting, client, epoch_to_iso, html_to_text, iso_date, polite_get
 from .career_sites import scrape_amazon, scrape_successfactors, scrape_workable, scrape_workday
 from .common import Batch, Log, display_name, singapore_only
-from .jobboards import scrape_jobspy
+from .jobboards import scrape_indeed, scrape_linkedin
 from .jobstreet import scrape_jobstreet
 from .portals import (scrape_careersgov, scrape_email_alerts, scrape_gradsingapore, scrape_internsg,
                       scrape_mycareersfuture)
@@ -187,7 +187,8 @@ SCRAPERS = {
     "workable": scrape_workable,
     "successfactors": scrape_successfactors,
     "amazon": scrape_amazon,
-    "jobspy": scrape_jobspy,              # opt-in job boards (off by default)
+    "indeed_search": scrape_indeed,       # opt-in job boards (off by default)
+    "linkedin_search": scrape_linkedin,
     "jobstreet_web": scrape_jobstreet,
     "email_alerts": scrape_email_alerts,  # after the others, so duplicates of their postings are left out
     "workday": scrape_workday,            # last: it is the slowest

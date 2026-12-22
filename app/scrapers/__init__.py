@@ -11,6 +11,7 @@ from .. import db
 from ..matching import detect_terms, internship_period, location_allowed, match_keywords
 from ..settings import get_companies, get_settings
 from .base import Posting
+from . import coverage, discover
 from .sources import SCRAPERS
 
 _lock = threading.Lock()
@@ -99,7 +100,7 @@ def fetch_description_api(url: str) -> str:
         return ""
 
 
-BOARD_SOURCES = ("jobspy", "jobstreet_web")  # opt-in job boards: also checked for company + title duplicates
+BOARD_SOURCES = ("indeed_search", "linkedin_search", "jobstreet_web")  # opt-in job boards: also checked for company + title duplicates
 
 
 def run_scrape(trigger: str = "manual", only: list[str] | None = None) -> dict:
@@ -114,6 +115,7 @@ def run_scrape(trigger: str = "manual", only: list[str] | None = None) -> dict:
         settings = get_settings()
         enabled = settings.get("sources", {})
         boards = get_companies()
+        discover.load_names()
         ctx = {"settings": settings, "boards": boards}
         kw, it, ex = settings["keywords"], settings["intern_terms"], settings["exclude_keywords"]
         locs = settings.get("locations") or []
@@ -131,13 +133,15 @@ def run_scrape(trigger: str = "manual", only: list[str] | None = None) -> dict:
                     src["boards"] += 1
                     if batch.error:
                         src["errors"].append(batch.error)
+                        coverage.failed(batch)
                         continue
                     src["fetched"] += len(batch.postings)
-                    seen_uids = []
+                    seen_uids, local, before = [], 0, src["matched"]
                     for p in batch.postings:
                         seen_uids.append(p.uid)
                         if not location_allowed(p.location, locs):
                             continue
+                        local += 1
                         matched = match_keywords(p.title, kw, it, ex, p.is_intern)
                         if not matched or ((name == "email_alerts" or name in BOARD_SOURCES) and _duplicate(p)):
                             continue
@@ -147,6 +151,7 @@ def run_scrape(trigger: str = "manual", only: list[str] | None = None) -> dict:
                         src["matched"] += 1
                         if _upsert(p, matched):
                             src["new"] += 1
+                    coverage.read(batch, local, src["matched"] - before)
                     if batch.board and batch.complete:
                         # Anything we stored from this board that is no longer listed has closed.
                         rows = db.query("SELECT uid FROM jobs WHERE board=? AND source_active=1", (batch.board,))

@@ -200,8 +200,7 @@ const BOARD_STATUS = { ok: ['ok', 'OK'], blocked: ['bad', 'Blocked'], failed: ['
                        running: ['warn', 'Running'], never: ['', 'Not run yet'] };
 async function loadBoards() {
   const r = await api('/api/job_boards');
-  const shown = r.boards.filter(b => b.enabled || b.status !== 'never');
-  const waiting = src => r.boards.filter(x => x.source === src).every(x => x.next_allowed);  // LinkedIn + Indeed share one button
+  const shown = r.boards.filter(b => b.enabled);
   document.getElementById('boards-panel').style.display = shown.length ? '' : 'none';
   document.getElementById('boards').innerHTML = shown.map(b => {
     const [cls, lbl] = BOARD_STATUS[b.status] || ['', b.status];
@@ -210,8 +209,8 @@ async function loadBoards() {
       : `<span class="pill">${esc(term)}: ${c} found</span>`).join('');
     const when = b.last_run ? `Last run ${fmtTime(b.last_run)} SGT · ${ago(b.last_run)}` : 'Never run';
     const next = !b.enabled ? 'Off in Settings' : b.next_allowed ? `Can run again ${fmtTime(b.next_allowed)} SGT` : 'Can run now';
-    const btn = b.board === 'indeed_search' ? '' : `<button class="sm" ${!b.enabled || waiting(b.source) || r.running ? 'disabled' : ''}
-        onclick="runBoard('${b.source}', this)">Run now${b.source === 'jobspy' ? ' (LinkedIn + Indeed)' : ''}</button>`;
+    const btn = `<button class="sm" ${!b.enabled || b.next_allowed || r.running ? 'disabled' : ''}
+        onclick="runBoard('${b.source}', this)">Run now</button>`;
     return `<div class="board"><div class="row" style="gap:8px;align-items:center"><b>${esc(b.label)}</b><span class="pill ${cls}">${lbl}</span>
         <span class="muted small grow">${when} · ${next}</span>${btn}</div>
       ${b.message && b.status !== 'ok' ? `<div class="small muted">${esc(b.message)}</div>` : ''}

@@ -169,3 +169,5 @@ dialog::backdrop{background:rgba(11,18,38,.45);backdrop-filter:blur(2px)}
 .kv .pill{white-space:normal;border-radius:10px}
 .boards .board{padding:10px 0;border-top:1px solid var(--line-2)} .boards .board:first-child{border-top:0;padding-top:2px}
 .boards .grow{flex:1}
+.scroll-table{max-height:440px;overflow:auto}
+.scroll-table th{position:sticky;top:0;background:var(--panel);z-index:1}

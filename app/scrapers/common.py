@@ -21,6 +21,7 @@ class Batch:
     postings: list[Posting] = field(default_factory=list)
     error: str | None = None
     complete: bool = True          # True if this batch is the full board (lets us detect closures)
+    waiting: list[str] = field(default_factory=list)  # boards not reached this time (Workday's limit)
 
 
 def real_time(ts: str | None) -> str | None:
