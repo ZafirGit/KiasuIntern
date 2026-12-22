@@ -10,7 +10,7 @@
   <div class="row">
     <label class="f grow">Posting
       <select id="job" style="width:100%"></select></label>
-    <button class="primary" style="align-self:flex-end" onclick="find(this)">Find contacts</button>
+    <button class="primary" style="align-self:flex-end" onclick="Contacts.find(this)">Find contacts</button>
   </div>
   <div id="status" class="small" style="margin-top:10px"></div>
   <div id="find-log" class="callout info small" style="display:none;margin-top:12px"></div>
@@ -19,8 +19,8 @@
 <div class="grid2" style="grid-template-columns:1.6fr 1fr">
   <div>
     <div class="panel">
-      <div class="row"><h2 class="grow" style="margin:0">Contacts for this posting</h2><span class="muted small" id="n"></span></div>
-      <div id="list" style="margin-top:12px"></div>
+      <div class="row"><h2 class="grow" style="margin:0">Contacts for this posting</h2><span class="muted small" id="contacts-n"></span></div>
+      <div id="contacts-list" style="margin-top:12px"></div>
     </div>
   </div>
   <div>
@@ -28,102 +28,28 @@
       <h2>Search it yourself</h2>
       <p class="muted small" style="margin-top:-4px">The app never opens LinkedIn for you (LinkedIn forbids automated access). These links open the
         right searches in your own browser; add anyone you find below.</p>
-      <div id="links"></div>
+      <div id="contacts-links"></div>
     </div>
     <div class="panel">
       <h2>Add a contact by hand</h2>
-      <div class="grid2">
-        <label class="f">Name<input type="text" id="m-name"></label>
-        <label class="f">Job title<input type="text" id="m-title" placeholder="Talent Acquisition"></label>
-        <label class="f">Email<input type="email" id="m-email"></label>
-        <label class="f">LinkedIn URL<input type="url" id="m-li"></label>
-      </div>
-      <label class="f" style="margin-top:8px">Notes<input type="text" id="m-notes"></label>
-      <div class="row" style="margin-top:10px"><button onclick="addManual(this)">Add contact</button></div>
+      {% include "_contact_form.html" %}
     </div>
   </div>
 </div>
 
+<script src="/static/outreach.js?v={{ assets }}"></script>
 <script>
-const params = new URLSearchParams(location.search);
-let jobs = [];
-const SRC = { posting: 'In the job posting', company_site: 'Company website', web_search: 'Web search', manual: 'Added by you',
-              email_pattern_guess: 'Guessed email format' };
-
+function load() {
+  Contacts.jobId = parseInt(document.getElementById('job').value) || null;
+  if (Contacts.jobId) return Contacts.load();
+  document.getElementById('contacts-list').innerHTML = '<div class="empty">No postings yet.</div>';
+}
 async function init() {
-  const st = await api('/api/outreach/status');
-  document.getElementById('status').innerHTML = st.search_provider
-    ? `<span class="pill ok">Web search on (${st.search_provider})</span> Searches public LinkedIn profiles and pages, the posting and the company's website.`
-    : `<span class="pill warn">Web search off</span> Only the posting and the company's website are checked. Add a free <code>TAVILY_API_KEY</code> to <code>.env</code> to also find recruiters' public LinkedIn profiles.`;
-  const data = await api('/api/jobs?show_expired=true&show_oot=true&sort=posted');
-  jobs = data.jobs;
+  document.getElementById('status').innerHTML = searchStatus(await api('/api/outreach/status'));
   const sel = document.getElementById('job');
-  sel.innerHTML = jobs.map(j => `<option value="${j.id}">${esc(j.company)} — ${esc(j.title)}</option>`).join('');
-  if (params.get('job')) sel.value = params.get('job');
+  await jobPicker(sel);
   sel.onchange = () => { history.replaceState(null, '', '?job=' + sel.value); load(); };
   load();
-}
-
-async function load() {
-  const id = document.getElementById('job').value;
-  if (!id) { document.getElementById('list').innerHTML = '<div class="empty">No postings yet.</div>'; return; }
-  const [list, links] = await Promise.all([api('/api/contacts?job_id=' + id), api(`/api/jobs/${id}/search_links`)]);
-  document.getElementById('n').textContent = list.length ? `${list.length} contact${list.length > 1 ? 's' : ''}` : '';
-  document.getElementById('links').innerHTML = links.map(l => `<div style="padding:4px 0"><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)} ↗</a></div>`).join('');
-  document.getElementById('list').innerHTML = list.length ? list.map(c => {
-    const conf = { high: 'ok', medium: 'kw', low: 'est' }[c.confidence] || 'est';
-    const guess = c.source_kind === 'email_pattern_guess';
-    return `<div class="req" style="${guess ? 'border-color:var(--warn-line)' : ''}">
-      <div class="row">
-        <div class="grow"><b>${esc(c.name || '(no name)')}</b> <span class="muted">${esc(c.title || '')}</span></div>
-        <span class="pill ${conf}">${esc(c.confidence || '')} confidence</span>
-      </div>
-      <div class="meta" style="margin-top:6px">
-        ${c.email ? `<span class="mi">✉️ <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>${guess ? ' <span class="pill warn">unverified guess</span>' : ''}</span>` : ''}
-        ${c.linkedin_url ? `<span class="mi">🔗 <a href="${esc(c.linkedin_url)}" target="_blank" rel="noopener">LinkedIn profile ↗</a></span>` : ''}
-        <span class="mi muted">Source: ${esc(SRC[c.source_kind] || c.source_kind)}${c.source_url ? ` · <a href="${esc(c.source_url)}" target="_blank" rel="noopener">view</a>` : ''}</span>
-      </div>
-      ${c.notes ? `<div class="muted small" style="margin-top:6px">${esc(c.notes)}</div>` : ''}
-      <div class="row" style="margin-top:8px;gap:6px">
-        <button class="sm primary" onclick="draft(${c.id}, this)">Draft email to ${c.name ? esc(c.name.split(' ')[0]) : 'this contact'}</button>
-        <button class="sm" onclick="editEmail(${c.id}, '${esc(c.email || '')}')">Edit email</button>
-        <button class="sm danger" onclick="del(${c.id})">Remove</button>
-      </div></div>`;
-  }).join('') : '<div class="empty">No contacts yet. Press <b>Find contacts</b>, or add one by hand.</div>';
-}
-
-async function find(btn) {
-  const id = document.getElementById('job').value;
-  await busy(btn, async () => {
-    toast('Searching public sources… this can take 20–60 seconds');
-    const r = await api(`/api/jobs/${id}/find_contacts`, { method: 'POST' });
-    const el = document.getElementById('find-log');
-    el.style.display = '';
-    el.innerHTML = `<b>Found ${r.found} contact(s), ${r.saved} new.</b><br>` + r.log.map(esc).join('<br>');
-    load();
-  });
-}
-async function draft(cid, btn) {
-  await busy(btn, async () => {
-    toast('Writing a draft with Gemini…');
-    const e = await api('/api/emails/draft', { method: 'POST', body: { job_id: parseInt(document.getElementById('job').value), contact_id: cid } });
-    location.href = '/emails#' + e.id;
-  });
-}
-async function editEmail(cid, cur) {
-  const v = prompt('Email address for this contact:', cur);
-  if (v === null) return;
-  await api('/api/contacts/' + cid, { method: 'PUT', body: { email: v.trim() } }); load();
-}
-async function del(cid) { await api('/api/contacts/' + cid, { method: 'DELETE' }); load(); }
-async function addManual(btn) {
-  const v = id => document.getElementById(id).value.trim();
-  await busy(btn, async () => {
-    await api('/api/contacts', { method: 'POST', body: { job_id: parseInt(document.getElementById('job').value), name: v('m-name'),
-      title: v('m-title'), email: v('m-email'), linkedin_url: v('m-li'), notes: v('m-notes') } });
-    ['m-name', 'm-title', 'm-email', 'm-li', 'm-notes'].forEach(i => document.getElementById(i).value = '');
-    toast('Contact added'); load();
-  });
 }
 init();
 </script>

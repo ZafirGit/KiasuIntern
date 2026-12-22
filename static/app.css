@@ -147,17 +147,25 @@ dialog::backdrop{background:rgba(11,18,38,.45);backdrop-filter:blur(2px)}
 .kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 14px;font-size:13px}
 .kv div:nth-child(odd){color:var(--muted);font-weight:600}
 
-/* ---------- applications tracker ---------- */
-.stats.app-stats{grid-template-columns:repeat(5,minmax(0,1fr))}
+/* ---------- job tracker ---------- */
+.stats.app-stats{grid-template-columns:repeat(6,minmax(0,1fr))}
 .app-stats .stat{display:block;text-align:left;white-space:normal;font-weight:400;color:var(--text);overflow:hidden}
 .app-stats .stat .lbl{display:block}
-.stat.s-all::after{background:var(--accent-2)} .stat.s-wait::after{background:#94a3b8}
+.stat.s-all::after{background:var(--accent-2)} .stat.s-todo::after{background:#0ea5e9} .stat.s-wait::after{background:#94a3b8}
 .card.app{grid-template-columns:1fr auto}
-button.as-link{display:block;padding:0;border:0;background:none;text-align:left;white-space:normal}
-button.as-link:hover{background:none}
-.app-detail{grid-column:1/-1;border-top:1px solid var(--line);padding-top:16px}
-.app-detail .event{overflow-wrap:anywhere}
-@media (max-width:1000px){.stats.app-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card.app.by-agent::before{background:#8b5cf6}
+.pill.todo{background:#e0f2fe;color:#0369a1}
+.pill.agent{background:#ede9fe;color:#6d28d9;border:1px solid #ddd6fe} .pill.agent svg{width:13px;height:13px} a.pill:hover{text-decoration:none;filter:brightness(.97)}
+.history .event{overflow-wrap:anywhere}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px;flex-wrap:wrap}
+.tabs button{border:0;background:none;border-radius:0;padding:10px 14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button:hover{background:none;color:var(--text)}
+.tabs button[aria-selected=true]{color:var(--accent);border-bottom-color:var(--accent)}
+.tabs .n{background:var(--line-2);color:var(--text-2);border-radius:999px;padding:0 7px;font-size:11.5px} .tabs .n:empty{display:none}
+.head-actions{display:flex;flex-direction:column;gap:8px;align-items:stretch;min-width:200px} .head-actions .btn,.head-actions button{justify-content:center}
+.split{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px}
+@media (max-width:1000px){.split{grid-template-columns:1fr}}
+@media (max-width:1200px){.stats.app-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .kv .pill{white-space:normal;border-radius:10px}
 .boards .board{padding:10px 0;border-top:1px solid var(--line-2)} .boards .board:first-child{border-top:0;padding-top:2px}
 .boards .grow{flex:1}

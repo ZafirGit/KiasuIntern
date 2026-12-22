@@ -57,7 +57,8 @@ def _upsert(p: Posting, matched: list[str]) -> bool:
         """UPDATE jobs SET
               board=COALESCE(board, ?), company=COALESCE(NULLIF(?, ''), company),
               title=?, location=COALESCE(NULLIF(?, ''), location), url=COALESCE(NULLIF(?, ''), url),
-              apply_url=COALESCE(NULLIF(?, ''), apply_url), description=COALESCE(NULLIF(?, ''), description),
+              apply_url=COALESCE(NULLIF(?, ''), apply_url),
+              description=CASE WHEN description_by_you=1 THEN description ELSE COALESCE(NULLIF(?, ''), description) END,
               category=COALESCE(NULLIF(?, ''), category), terms=?, posted_at=COALESCE(?, posted_at),
               deadline=COALESCE(?, deadline), source_active=?, matched_keywords=?, is_intern=?, last_seen=?
            WHERE uid=?""",

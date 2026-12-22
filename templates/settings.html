@@ -88,7 +88,7 @@
         <label class="chk"><input type="checkbox" id="notify_desktop"> Show a Windows notification</label>
         <button class="sm" onclick="testNotify(this)">Test notification</button>
       </div>
-      <p class="muted small" style="margin-bottom:0">Connect or disconnect Gmail on the <a href="/applications">Applications</a> page.</p>
+      <p class="muted small" style="margin-bottom:0">Connect or disconnect Gmail on the <a href="/tracker">Job Tracker</a> page.</p>
     </div>
 
     <div class="panel">
@@ -163,7 +163,7 @@ async function load() {
       : warn(r.env_file_exists ? 'GEMINI_API_KEY is empty in .env' : 'No .env file yet: copy .env.example to .env')}</div>
     <div>Recruiter web search</div><div>${r.search_provider ? ok(r.search_provider === 'tavily' ? 'Tavily' : 'Brave') : warn('Off (optional: TAVILY_API_KEY)')}</div>
     <div>Send email from app</div><div>${r.smtp_configured ? ok('SMTP ready') : warn('Off (optional: SMTP_USER / SMTP_PASSWORD). You can still open drafts in Gmail.')}</div>
-    <div>Gmail replies</div><div>${r.gmail.connected ? ok('Connected') : warn(r.gmail.configured ? 'Ready to connect on the Applications page' : 'Off (optional: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)')}</div>
+    <div>Gmail replies</div><div>${r.gmail.connected ? ok('Connected') : warn(r.gmail.configured ? 'Ready to connect on the Job Tracker page' : 'Off (optional: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)')}</div>
   </div>`;
   const st = await api('/api/scrape');
   document.getElementById('next-run').textContent = st.next_run ? 'Next run: ' + fmtTime(st.next_run) : '';

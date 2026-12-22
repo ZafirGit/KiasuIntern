@@ -1,7 +1,7 @@
 """Postings from the job-alert emails that LinkedIn, Indeed, JobStreet and others send you.
 
 Those sites forbid automated visits, so the app never opens them: it only reads the emails already in your
-inbox (Gmail must be connected on the Applications page). Create the alerts on each site once, with the
+inbox (Gmail must be connected on the Job Tracker page). Create the alerts on each site once, with the
 keywords and "Singapore" as the location.
 """
 from __future__ import annotations

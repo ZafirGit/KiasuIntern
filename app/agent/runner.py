@@ -99,15 +99,16 @@ def enqueue(job_id: int | None, url: str | None = None) -> int:
     if not start:
         raise ValueError("No URL to apply to")
     if documents.no_automation(start):
-        raise ValueError("LinkedIn, Indeed and similar job boards don't allow automated visitors. Open the posting yourself, "
-                         "follow Apply to the company's own site, then paste that address on the Agents page.")
+        raise ValueError("LinkedIn, Indeed and similar job boards don't allow automated visitors. Add the job to your Job Tracker and "
+                         "apply yourself, or follow Apply to the company's own site and paste that address on Agent Applications.")
     now = db.now_iso()
     run_id = db.execute(
         "INSERT INTO agent_runs(job_id, start_url, status, message, created_at, updated_at) VALUES(?,?,?,?,?,?)",
         (job_id, start, "queued", "Waiting for a free agent", now, now))
     _controls[run_id] = Control()
     if job_id:
-        db.execute("UPDATE jobs SET app_status='applying' WHERE id=? AND app_status IN ('new','saved')", (job_id,))
+        if job["app_status"] in ("new", "saved", "ignored"):
+            applications.set_job_status(job_id, "applying", "Agent started")
     _ensure_workers()
     _queue.put(run_id)
     return run_id
@@ -143,8 +144,11 @@ def send_command(run_id: int, cmd: str) -> None:
 
 def recover_stale_runs() -> None:
     """On startup, any run that was mid-flight when the app stopped is marked as interrupted."""
-    db.execute("UPDATE agent_runs SET status='failed', message='Interrupted: the app was restarted' "
-               "WHERE status IN ('queued','running','waiting_input','waiting_user','ready_to_submit')")
+    live = "status IN ('queued','running','waiting_input','waiting_user','ready_to_submit')"
+    jobs = db.query(f"SELECT DISTINCT job_id FROM agent_runs WHERE job_id IS NOT NULL AND {live}")
+    db.execute(f"UPDATE agent_runs SET status='failed', message='Interrupted: the app was restarted' WHERE {live}")
+    for j in jobs:
+        applications.agent_stopped(j["job_id"], "The agent was interrupted")
     db.execute("UPDATE input_requests SET status='skipped' WHERE status='pending'")
 
 
@@ -166,6 +170,9 @@ def _worker(idx: int) -> None:
         run_id = _queue.get()
         ctrl = _controls.get(run_id)
         if not ctrl or ctrl.cancel:
+            if ctrl:  # cancelled while it waited for a free agent
+                _set(run_id, "cancelled", "Cancelled")
+                _controls.pop(run_id, None)
             continue
         try:
             if pw is None:
@@ -207,6 +214,10 @@ def _set(run_id: int, status: str, message: str = "", **extra) -> None:
         sets.append(f"{k}=?")
         vals.append(v)
     db.execute(f"UPDATE agent_runs SET {', '.join(sets)} WHERE id=?", (*vals, run_id))
+    if status in ("failed", "cancelled"):
+        run = db.query_one("SELECT job_id FROM agent_runs WHERE id=?", (run_id,))
+        if run and run["job_id"]:
+            applications.agent_stopped(run["job_id"], "Agent cancelled" if status == "cancelled" else "The agent stopped before finishing")
 
 
 class Cancelled(Exception):
@@ -801,8 +812,6 @@ class ApplyAgent:
         except Cancelled:
             self.log("Cancelled by you.", "warn")
             self.status("cancelled", "Cancelled")
-            if self.job:
-                db.execute("UPDATE jobs SET app_status='saved' WHERE id=? AND app_status='applying'", (self.job["id"],))
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             self.log(f"Error: {e}", "error", shot=True)
@@ -812,7 +821,7 @@ class ApplyAgent:
 
     def _mark_applied(self) -> None:
         if self.job:
-            applications.set_job_status(self.job["id"], "applied", "Submitted through an agent")
+            applications.set_job_status(self.job["id"], "applied", "Submitted through an agent", via_agent=True)
         else:
             applications.create_from_url(self.start_url, "Submitted through an agent")
 

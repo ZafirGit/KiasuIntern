@@ -18,7 +18,7 @@ from app.matching import match_keywords
 
 db.init_db()
 toasts = []
-notify.toast = lambda title, body, path="/applications": toasts.append((title, body, path)) or True
+notify.toast = lambda title, body, path="/tracker": toasts.append((title, body, path)) or True
 
 
 def _job(uid="t:1", company="Shopee Singapore Pte. Ltd.", title="Software Engineer Intern", **kw):
@@ -27,7 +27,7 @@ def _job(uid="t:1", company="Shopee Singapore Pte. Ltd.", title="Software Engine
 
 
 def _reset():
-    for t in ("mail_messages", "application_events", "applications", "jobs"):
+    for t in ("mail_messages", "application_events", "applications", "documents", "emails", "agent_runs", "jobs"):
         db.execute(f"DELETE FROM {t}")
     db.execute("DELETE FROM settings WHERE key='gmail_state'")
     gmail._seen_ids.clear()
@@ -101,18 +101,183 @@ def test_sites_that_forbid_automation_are_never_opened():
 def test_tracker_follows_postings():
     _reset()
     j = _job()
-    applications.set_job_status(j["id"], "saved")
-    assert applications.all_applications() == []
+    app_id = applications.track(j["id"])
+    assert applications.track(j["id"]) == app_id  # twice: still one job
+    a, = applications.all_applications()
+    assert (a["status"], a["applied_at"]) == ("saved", None)  # to apply
     applications.set_job_status(j["id"], "applied")
-    applications.set_job_status(j["id"], "applied")  # twice: still one application
+    applications.set_job_status(j["id"], "applied")
     a, = applications.all_applications()
     assert (a["status"], a["applied_at"], a["company"]) == ("applied", applications.today(), j["company"])
     applications.update(a["id"], {"status": "interview", "next_step": "Call", "next_step_date": "2027-01-05"})
     assert db.query_one("SELECT app_status FROM jobs WHERE id=?", (j["id"],))["app_status"] == "interview"
-    assert [e["message"] for e in applications.get(a["id"])["events"]] == ["Status: applied", "Status: interview"]
+    assert [e["message"] for e in applications.get(a["id"])["events"]] == ["Added to Job Tracker", "Status: applied", "Status: interview"]
     applications.delete(a["id"])
     assert applications.all_applications() == []
-    assert db.query_one("SELECT app_status FROM jobs WHERE id=?", (j["id"],))["app_status"] == "saved"
+    assert db.query_one("SELECT app_status FROM jobs WHERE id=?", (j["id"],))["app_status"] == "new"
+    applications.backfill()
+    assert applications.all_applications() == []  # stays removed after a restart
+
+
+def _run(job_id, status):
+    now = db.now_iso()
+    return db.execute("INSERT INTO agent_runs(job_id, start_url, status, created_at, updated_at) VALUES(?,?,?,?,?)", (job_id, "https://x", status, now, now))
+
+
+def test_agent_applications_are_marked():
+    _reset()
+    by_agent, by_hand = _job("t:1"), _job("t:2", title="Data Engineer Intern")
+    applications.set_job_status(by_agent["id"], "applying", "Agent started")
+    assert applications.all_applications()[0]["via_agent"] == 0  # not until it is submitted
+    applications.set_job_status(by_agent["id"], "applied", "Submitted through an agent", via_agent=True)
+    applications.set_job_status(by_hand["id"], "applied")
+    got = {a["job_id"]: (a["via_agent"], a["applied_at"]) for a in applications.all_applications()}
+    assert got == {by_agent["id"]: (1, applications.today()), by_hand["id"]: (0, applications.today())}
+    applications.set_job_status(by_agent["id"], "interview")
+    assert {a["job_id"]: a["via_agent"] for a in applications.all_applications()}[by_agent["id"]] == 1
+    applications.set_job_status(by_agent["id"], "saved")  # you start over
+    a = next(a for a in applications.all_applications() if a["job_id"] == by_agent["id"])
+    assert (a["via_agent"], a["applied_at"]) == (0, None)
+    pasted = applications.create_from_url("https://www.acme.com/apply", "Submitted through an agent")
+    assert applications.get(pasted)["via_agent"] == 1
+
+
+def test_stopped_agent_leaves_the_job_to_apply():
+    from app.agent import runner
+    status = lambda j: db.query_one("SELECT app_status FROM jobs WHERE id=?", (j["id"],))["app_status"]
+    for end in ("failed", "cancelled"):
+        _reset()
+        j = _job()
+        applications.set_job_status(j["id"], "applying", "Agent started")
+        first, second = _run(j["id"], "running"), _run(j["id"], "running")
+        runner._set(first, end)
+        assert status(j) == "applying"  # the second agent is still on it
+        runner._set(second, end)
+        assert status(j) == "saved" and len(applications.all_applications()) == 1
+    _reset()
+    j = _job()
+    applications.set_job_status(j["id"], "applying")
+    _run(j["id"], "waiting_user")
+    runner.recover_stale_runs()  # the app was restarted
+    assert status(j) == "saved"
+    applications.set_job_status(j["id"], "applied")
+    runner._set(_run(j["id"], "running"), "failed")
+    assert status(j) == "applied"  # never moves a job you applied to back
+
+
+def test_apply_and_track_routes():
+    from fastapi.testclient import TestClient
+    from app import main
+    from app.agent import runner
+    _reset()
+    http = TestClient(main.app)
+    j, k = _job("t:1"), _job("t:2", title="Data Engineer Intern")
+    a = http.post(f"/api/jobs/{j['id']}/track").json()["application_id"]
+    assert http.get("/api/agents").json() == []  # adding a job starts no agent
+    workers, runner._ensure_workers = runner._ensure_workers, lambda: None
+    try:
+        run = http.post(f"/api/jobs/{k['id']}/apply").json()["run_id"]
+    finally:
+        runner._ensure_workers = workers
+        runner._queue.get_nowait()
+        runner._controls.clear()
+    agent, = http.get("/api/agents").json()
+    listed = {x["job_id"]: x for x in http.get("/api/applications").json()["applications"]}
+    assert (agent["id"], agent["application_id"]) == (run, listed[k["id"]]["id"])  # in both sections
+    assert (listed[k["id"]]["status"], listed[k["id"]]["run_status"], listed[j["id"]]["status"]) == ("applying", "queued", "saved")
+    for path in ("/", "/tracker", f"/tracker/{a}", f"/job/{j['id']}", "/agents", "/emails", "/contacts", "/settings"):
+        assert http.get(path).status_code == 200, path
+    for old, new in (("/applications", "/tracker"), ("/tracker/99999", "/tracker")):
+        r = http.get(old, follow_redirects=False)
+        assert (r.status_code, r.headers["location"]) == (307, new)
+    board = _job("linkedin:1", title="Backend Engineer Intern")
+    db.execute("UPDATE jobs SET url='https://www.linkedin.com/jobs/view/1/' WHERE id=?", (board["id"],))
+    assert http.get(f"/api/jobs/{board['id']}").json()["agent_ok"] is False
+    assert http.post(f"/api/jobs/{board['id']}/apply").status_code == 400
+    assert http.get(f"/api/jobs/{board['id']}").json()["application_id"] is None  # a refused agent adds nothing
+
+
+def test_documents_and_emails_stay_with_the_job():
+    from fastapi.testclient import TestClient
+    from app import llm, main, outreach
+    from app.settings import update_profile
+    _reset()
+    http = TestClient(main.app)
+    j, other = _job("t:1", description="Python. " * 50), _job("t:2", title="Data Engineer Intern", description="SQL. " * 60)
+    update_profile({"master_resume_text": "Resume. " * 30})
+    real, need = llm.complete, documents._need_llm
+    documents._need_llm = lambda: None
+    llm.complete = lambda *a, **k: {"subject": "Hi", "body": "Hello"} if k.get("schema") else "# Me<<<NOTES>>>Reordered"
+    try:
+        doc = http.post(f"/api/jobs/{j['id']}/tailor").json()
+        http.post("/api/emails/draft", json={"job_id": j["id"]})
+        http.post("/api/emails/draft", json={"job_id": other["id"]})
+    finally:
+        llm.complete, documents._need_llm = real, need
+    listed = {a["job_id"]: a for a in applications.all_applications()}
+    assert (listed[j["id"]]["resumes"], listed[j["id"]]["email_drafts"]) == (1, 1)  # writing for a posting puts it in the tracker
+    assert (listed[other["id"]]["resumes"], listed[other["id"]]["email_drafts"]) == (0, 1)
+    assert [e["job_id"] for e in http.get(f"/api/emails?job_id={j['id']}").json()] == [j["id"]]
+    assert len(http.get("/api/emails").json()) == 2
+    applications.delete(listed[j["id"]]["id"])
+    assert http.get(f"/api/jobs/{j['id']}").json()["documents"][0]["id"] == doc["id"]  # removing a job keeps what you wrote
+
+
+def test_pasted_description_survives_a_scrape():
+    _reset()
+    j = _job(description="A short preview.")
+    applications.set_description(j["id"], "The full text.\r\nLine two.")
+    assert _job(description="A short preview.")["description"] == "The full text.\nLine two."
+    assert documents.ensure_description(_job()) == "The full text.\nLine two."  # not fetched again, however short
+
+
+def test_notes_are_shared_with_the_posting():
+    _reset()
+    j = _job()
+    db.execute("UPDATE jobs SET notes='Ask Amy' WHERE id=?", (j["id"],))
+    a = applications.track(j["id"])
+    assert applications.get(a)["notes"] == "Ask Amy"
+    applications.update(a, {"notes": "Asked Amy"})
+    assert db.query_one("SELECT notes FROM jobs WHERE id=?", (j["id"],))["notes"] == "Asked Amy"
+
+
+def test_job_added_by_hand_gets_a_posting():
+    _reset()
+    a = applications.create({"company": "Wise", "role": "SWE Intern", "url": "https://wise.jobs/1", "status": "saved", "notes": "From a friend"})
+    assert applications.get(a)["applied_at"] is None
+    job_id = applications.make_posting(a, "Build payments. " * 20)
+    assert applications.make_posting(a) == job_id
+    got, j = applications.get(a), db.query_one("SELECT * FROM jobs WHERE id=?", (job_id,))
+    assert (got["job_id"], got["status"], got["notes"]) == (job_id, "saved", "From a friend")
+    assert j["description"].startswith("Build payments") and j["matched_keywords"] == "[]"  # not listed on Postings
+    applications.update(a, {"status": "applied"})
+    assert applications.get(a)["applied_at"] == applications.today()
+    try:
+        applications.make_posting(applications.create({"company": "NoRole"}))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a posting needs a role")
+
+
+def test_upgrade_from_the_applications_page():
+    _reset()
+    db.execute("DELETE FROM settings WHERE key='job_tracker'")
+    wrote, stuck, untouched, agent = (_job(f"t:{i}", title=f"Software Engineer Intern {i}") for i in range(4))
+    now = db.now_iso()
+    db.execute("INSERT INTO documents(job_id, kind, content, created_at, updated_at) VALUES(?,'resume','x',?,?)", (wrote["id"], now, now))
+    db.execute("UPDATE jobs SET app_status='applying' WHERE id=?", (stuck["id"],))
+    _run(stuck["id"], "failed")
+    db.execute("UPDATE jobs SET app_status='applied', notes='posting note' WHERE id=?", (agent["id"],))
+    old = db.execute("INSERT INTO applications(job_id, company, applied_at, notes, created_at, updated_at) VALUES(?,'X','2026-12-01','tracker note',?,?)", (agent["id"], now, now))
+    applications.add_event(old, "Status: applied. Submitted through an agent")
+    applications.backfill()
+    got = {a["job_id"]: a for a in applications.all_applications()}
+    assert set(got) == {wrote["id"], stuck["id"], agent["id"]} and got[stuck["id"]]["status"] == "saved"
+    assert (got[agent["id"]]["via_agent"], got[agent["id"]]["applied_at"], got[agent["id"]]["notes"]) == (1, "2026-12-01", "posting note\n\ntracker note")
+    applications.delete(got[wrote["id"]]["id"])
+    applications.backfill()
+    assert wrote["id"] not in {a["job_id"] for a in applications.all_applications()}  # only upgraded once
 
 
 def test_manual_applications():
@@ -204,6 +369,11 @@ def test_check_mail_end_to_end():
         cid = applications.create({"company": "Canva"})
         gmail.link_unmatched(cid)
         assert db.query_one("SELECT application_id FROM mail_messages WHERE gmail_id='m2'")["application_id"] == cid
+        # The company confirms an application the tracker still shows as "to apply": worth telling you.
+        applications.create({"company": "Stripe", "role": "Intern", "status": "saved"})
+        box["m4"] = _raw("m4", "Stripe <no-reply@stripe.com>", "Thank you for applying", "We have received your application for the internship.", now)
+        gmail.check_mail()
+        assert db.query_one("SELECT seen FROM mail_messages WHERE gmail_id='m4'")["seen"] == 0
         applications.delete(a["id"])
         assert gmail.check_mail(full=True) == {"new": 0}  # removed ones don't come back
     finally:

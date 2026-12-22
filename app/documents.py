@@ -72,7 +72,7 @@ def description_from_api(url: str) -> str:
 
 def ensure_description(job: dict) -> str:
     """Fetch a posting's description if we don't have it yet (API first, then a headless browser)."""
-    if job.get("description") and len(job["description"]) > 200:
+    if job.get("description") and (len(job["description"]) > 200 or job.get("description_by_you")):
         return job["description"]
     url = job.get("url") or job.get("apply_url") or ""
     text = description_from_api(url)
@@ -80,10 +80,10 @@ def ensure_description(job: dict) -> str:
         text = _page_text(url)
     text = (text or "").strip()
     if text:
-        db.execute("UPDATE jobs SET description=? WHERE id=?", (text[:30000], job["id"]))
+        db.execute("UPDATE jobs SET description=?, description_by_you=0 WHERE id=?", (text[:30000], job["id"]))
         from .scrapers import refresh_period
         refresh_period(job["uid"])
-    return text
+    return text or job.get("description") or ""
 
 
 def _page_text(url: str) -> str:

@@ -1,6 +1,6 @@
 # KiasuIntern
 
-A local web app for finding and applying to Singapore tech internships. It has a daily scraper, a dashboard, browser agents that fill application forms, an application tracker with Gmail reply alerts, resume and cover-letter tailoring, a recruiter contact finder and outreach email drafts. It runs only on the owner's laptop (Windows, with Anaconda installed). Nothing is hosted.
+A local web app for finding and applying to Singapore tech internships. It has a daily scraper, a dashboard, a Job Tracker that holds everything about each job (tailored resume and cover letter, outreach emails, contacts, status, Gmail reply alerts), and optional browser agents that fill application forms. It runs only on the owner's laptop (Windows, with Anaconda installed). Nothing is hosted.
 
 `README.md` is the user-facing setup guide. Keep it in sync when behaviour or setup changes.
 
@@ -68,7 +68,7 @@ app/
                    jobstreet.py (opt-in JobStreet search; all page parsing in parse_results()),
                    sources.py (Greenhouse, Lever, Ashby, SmartRecruiters + the SCRAPERS list), career_sites.py (Workday, SuccessFactors, Workable, Amazon),
                    companies.py (career sites to check, links to check by hand), common.py, pipeline in __init__.py
-  applications.py  application tracker; for a linked posting the status lives in jobs.app_status (always change it with set_job_status)
+  applications.py  Job Tracker; for a linked posting the status and notes live in jobs.app_status and jobs.notes (always change the status with set_job_status)
   gmail.py         read-only Gmail: OAuth sign-in, reply matching and rule-based sorting (no AI). The sign-in token is in .env
   notify.py        Windows notifications
   documents.py     job descriptions, resume tailoring, cover letters, voice profile, DOCX/PDF export
@@ -76,8 +76,8 @@ app/
   contacts.py      recruiter/HR contact finder
   outreach.py      email drafts, Gmail/mailto links, SMTP send
   agent/           browser.py (launch), fields.py (form extraction, sensitive-field rules), runner.py (agent queue and flow)
-templates/         Jinja pages: jobs, job, applications, agents, contacts, emails, profile, settings, base
-static/            app.js (API helpers, SGT date formatting), app.css
+templates/         Jinja pages: jobs, job, tracker (list), tracked_job (one job, with tabs), agents, contacts, emails, profile, settings, base
+static/            app.js (API helpers, SGT date formatting, status labels, agent badge), outreach.js (contacts and emails, shared by three pages), app.css
 tests/             test_core.py, test_tracker.py (Gmail and web pages are faked), test_boards.py (job boards, faked) and mock_site/ (demo posting + application form)
 simulator/         separate practice app: app.py (FastAPI, port 8770), flows.py (the flows), templates/, static/
 scripts/           Windows/macOS auto-start and scheduled-scrape helpers
@@ -124,6 +124,10 @@ data/              runtime only (db, uploads, outputs, screenshots, browser prof
    - Sent emails are read-only.
 10. **Keep existing workflows unchanged** when adding features. Extend them; don't redesign them unless asked.
 11. **Design:** a polished sidebar + card layout. Keep new pages consistent with it.
+12. **Job Tracker is the main place for a job; the agent is an optional feature.** Everything about applying for a job (resume, cover letter, contacts, emails, notes, status) goes inside its Job Tracker page, not on the posting page.
+    - *Add to Job Tracker* starts no agent. *Apply with agent* adds the job to Agent Applications and Job Tracker.
+    - The status `saved` is shown as "To apply" and is the tracker's first stage. Any status except `new` and `ignored` means the job is in the tracker.
+    - `applications.via_agent` drives the "Applied with agent" badge. Set it only when an agent's application is submitted. A failed or cancelled agent puts the job back to "To apply".
 
 ## Not yet tested (verify on the owner's laptop)
 

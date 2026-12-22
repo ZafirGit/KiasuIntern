@@ -7,11 +7,11 @@ An all-in-one internship application platform for **Singapore** that runs on you
 * **Exact posting time**: shows when the company posted it, to the minute, in Singapore time (e.g. *16 Dec 2026, 2:12 pm SGT · 4 h ago*). A few sources only publish the date; those say so.
 * **Editable keywords**: software engineer intern, data engineer intern, product manager intern and ~30 more tech and tech-adjacent roles out of the box. Add or remove any of them in Settings.
 * **Highlights what's stale**: closed postings and passed deadlines are **red**, postings that are too old or start outside your chosen window are **amber**. They stay visible, and you can change the timeframe right on the dashboard.
-* **Application agents**: press **Apply** and an agent opens a real browser window, follows the posting to the company's own application site (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, …), and fills in the form from your profile. It **stops and asks you in the app** for sensitive details (address, NRIC/passport, date of birth, gender/race, salary, …) and for anything it isn't sure about. By default it waits for your review before submitting.
+* **Agent applications** (optional): press **Apply with agent** and an agent opens a real browser window, follows the posting to the company's own application site (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, …), and fills in the form from your profile. It **stops and asks you in the app** for sensitive details (address, NRIC/passport, date of birth, gender/race, salary, …) and for anything it isn't sure about. By default it waits for your review before submitting.
 * **Tailored resumes and cover letters**: the AI (Google Gemini, free tier) rewrites your master resume for each posting (without inventing anything) and writes cover letters in **your own voice**, learned from writing samples you give it.
 * **Recruiter & HR contacts** (new): for any posting, finds who to contact (recruiter or HR names, public LinkedIn profiles and emails) from the posting itself, the company's website and web search. Every contact shows where it came from and how sure the app is.
 * **Outreach emails** (new): the AI drafts a short, personal email to that contact. You read and edit it, then **you** press Send (and confirm), or open it in Gmail. Nothing is ever sent automatically.
-* **Applications tracker** (new): one page with everything you have applied for, its stage (applied, assessment, interview, offer, rejected, withdrawn), next steps, notes and history. Postings you mark as *applied* appear there by themselves; add others by hand.
+* **Job Tracker**: press **Add to Job Tracker** on a posting and everything about that job lives in one place: its tailored resume and cover letter, outreach emails, recruiter contacts, stage (to apply, applied, assessment, interview, offer, rejected, withdrawn), next steps, notes and history. Jobs an agent applied to are clearly marked **Applied with agent**.
 * **Reply alerts** (new): connect Gmail (read-only) and the app tells you with a Windows notification when a company replies.
 
 Everything (database, documents, browser logins) stays in the `data` folder on your laptop.
@@ -62,7 +62,7 @@ You need about 15 minutes and an internet connection.
 3. **Profile & voice → Your writing voice**: add 2–5 pieces you wrote yourself (old cover letters, personal statements, essays, LinkedIn posts). Press **Analyse my voice**. You can edit the resulting style guide.
 4. **Settings**: review keywords, the timeframe and the morning scrape time. *Locations to keep* is set to Singapore. The company list already has about 120 employers that hire in Singapore; add or remove any. Save.
 5. **Postings → Scrape now**. The first scrape takes a while (it checks every portal and about 120 company career sites, with pauses so no site is overloaded). After that it runs every morning by itself.
-6. **Try an agent safely first**: on the **Agents** page paste `http://127.0.0.1:8765/demo/posting.html` and press **Send agent**. It's a fake application form. Watch the browser window, answer its questions in the app, and see how the review step works. For harder practice forms, see *Practice sites for the agents* below.
+6. **Try an agent safely first**: on the **Agent Applications** page paste `http://127.0.0.1:8765/demo/posting.html` and press **Send agent**. It's a fake application form. Watch the browser window, answer its questions in the app, and see how the review step works. For harder practice forms, see *Practice sites for the agents* below.
 
 ## Practice sites for the agents (simulator)
 
@@ -70,8 +70,8 @@ A separate app with seven made-up companies whose application forms are built li
 
 1. Start KiasuIntern as usual (`start_windows.bat`).
 2. Double-click **`start_simulator.bat`**. It opens <http://127.0.0.1:8770>. Keep its window open too.
-3. On **Flows**, press **Send the agent here** on any company. Or copy its link and paste it on KiasuIntern's **Agents** page.
-4. Answer the agent's questions on **Agents** as usual. Use made-up answers for sensitive questions.
+3. On **Flows**, press **Send the agent here** on any company. Or copy its link and paste it on KiasuIntern's **Agent Applications** page.
+4. Answer the agent's questions on **Agent Applications** as usual. Use made-up answers for sensitive questions.
 5. Open **Admin** in the simulator to see every field the form received, page by page, next to what your profile says, with *Matches*, *Differs* or *Empty* for each. The forms save as they are filled, so this works even before anyone presses Submit.
 
 Good to know:
@@ -83,13 +83,15 @@ Good to know:
 
 ## Day-to-day use
 
-* **Postings**: each card shows the internship dates, the exact time it was posted (SGT), location and deadline. Filter by text, your status and source; sort by newest or earliest start; hide or show expired / out-of-timeframe postings; click a count at the top to show only that group; change the timeframe at the top. Click a role to open it.
-* **Posting page**: see the dates and where they came from (fix them with *edit* if the posting was unclear), fetch the full job description, **Tailor my resume**, **Write cover letter** (with optional notes on what to mention), edit the result, download DOCX or PDF, and press **Apply with an agent**. The agent uploads the newest tailored resume (as PDF) and cover letter for that posting, or your master resume if there's no tailored one.
-* **Applications**: see *Tracking your applications* below.
-* **Agents**: each run shows what the agent did (with screenshots), questions waiting for you (🔒 = sensitive), and buttons: *Continue*, *Submit for me*, *I submitted it myself*, *Cancel*. The nav bar shows a badge when an agent is waiting for you. Up to 3 agents run at once, each in its own browser window.
-* **Recruiters**: pick a posting and press **Find contacts**, or press *Find recruiter / HR* on a posting page. See below.
-* **Emails**: write, edit and send outreach drafts. The nav bar shows how many drafts are waiting for you.
-* **Add posting**: add roles you find elsewhere (LinkedIn, your school's career portal, a friend) and use the same tailoring and agents on them.
+* **Postings**: each card shows the internship dates, the exact time it was posted (SGT), location and deadline. Filter by text, your status and source; sort by newest or earliest start; hide or show expired / out-of-timeframe postings; click a count at the top to show only that group; change the timeframe at the top. Click a role to open it. Each posting has two buttons:
+  * **Add to Job Tracker** puts it in your Job Tracker, ready for you to work on and apply yourself.
+  * **Apply with agent** starts an agent, and adds the job to both Agent Applications and Job Tracker. It is greyed out for LinkedIn, Indeed and JobStreet links, which agents never open.
+* **Posting page**: see the dates and where they came from (fix them with *edit* if the posting was unclear), fetch the full job description, and use the same two buttons.
+* **Job Tracker**: where you work on each job. See *Job Tracker* below.
+* **Agent Applications**: only the jobs you sent an agent to. Each run shows what the agent did (with screenshots), questions waiting for you (🔒 = sensitive), and buttons: *Continue*, *Submit for me*, *I submitted it myself*, *Cancel*. The nav bar shows a badge when an agent is waiting for you. Up to 3 agents run at once, each in its own browser window.
+* **Recruiters**: pick a posting and press **Find contacts**, or use the **Outreach emails** tab of a job in Job Tracker. See below.
+* **Emails**: all your outreach emails across every job. The same drafts appear inside each job in Job Tracker. The nav bar shows how many drafts are waiting for you.
+* **Add posting**: add roles you find elsewhere (LinkedIn, your school's career portal, a friend). They go straight into your Job Tracker.
 
 ## How the agents handle your information
 
@@ -101,9 +103,19 @@ Good to know:
 * Workday and similar sites need an account per company. The agent pauses so you can sign in or create one in its browser window; the login is remembered for next time.
 * When a page has a box only you may tick (for example a privacy consent), the agent asks you to tick it before it moves to the next page. When your profile answer fits none of a list's choices, it asks you instead of guessing.
 
-## Tracking your applications
+## Job Tracker
 
-The **Applications** page lists everything you have applied for. An application appears there when you set a posting to *applied*, when an agent submits one, or when you press **+ Add application** (for roles you applied to elsewhere). Click one to edit it, set a next step and date, write notes and see its history.
+The **Job Tracker** lists every job you're going for, from *To apply* to an offer. A job appears there when you press **Add to Job Tracker** or **Apply with agent** on a posting, set a status on it, or press **+ Add job** (for jobs you found elsewhere). Click one to open it:
+
+* **Overview**: details, next step and date, notes, and the history including replies from the company.
+* **Resume & cover letter**: press **Tailor my resume** to rewrite your master resume for this job, or **Write cover letter**. Edit the result and download it as DOCX or PDF. They stay with this job. If an agent applies, it uploads the newest versions, or your master resume if there's no tailored one.
+* **Outreach emails**: find recruiters, draft emails about this job, and see which were sent.
+* **Job description**: what the tailoring is based on. The app can't read LinkedIn, Indeed or JobStreet pages, so for those press **Paste or edit** and paste the full text. A description you pasted is never overwritten by the daily scrape.
+
+Good to know:
+* **Applied with agent** (purple) marks jobs an agent filled in; the others say *Applied manually*. While an agent is working the job says *Agent applying* or *Agent needs you*. If the agent fails or you cancel it, the job goes back to *To apply*.
+* Move a job to *Applied* yourself when you apply without an agent. The applied date is set for you, and you can change it.
+* **Remove from Job Tracker** deletes the job's history but keeps its documents and emails. They come back if you add it again.
 
 **Optional: reply alerts with Gmail.** You set this up once, for free:
 
@@ -116,7 +128,7 @@ The **Applications** page lists everything you have applied for. An application 
    GOOGLE_CLIENT_ID=...
    GOOGLE_CLIENT_SECRET=...
    ```
-6. Restart the app, open **Applications** and press **Connect Gmail**. Google warns that it hasn't verified the app; that is because it is your own private app. Choose *Advanced* → *Go to KiasuIntern*, and allow it to read your email.
+6. Restart the app, open **Job Tracker** and press **Connect Gmail**. Google warns that it hasn't verified the app; that is because it is your own private app. Choose *Advanced* → *Go to KiasuIntern*, and allow it to read your email.
 
 How it works:
 * While the app is running it checks every 10 minutes (change it in **Settings**) for emails from companies in your list. It can't send, change or delete email.
@@ -160,7 +172,7 @@ Restart the app. Use an app password, never your normal Gmail password.
 | Job boards (opt-in, off by default) | LinkedIn, Indeed and JobStreet search results, read without signing in (see below). |
 | Company career sites | About 120 tech employers with jobs in Singapore, such as GovTech, CSIT, Grab, Wise, NCS, OCBC, Singtel, Synapxe, ST Engineering, Razer, Intel, Stripe, Airwallex, OpenAI and Amazon. Edit the list in **Settings**. |
 
-**LinkedIn, Indeed and JobStreet.** Their terms forbid automated visits, so the app never opens them. Instead, let them email you: on each site, search for your role with *Singapore* as the location, and turn on the **job alert** (daily, by email) to the Gmail you connected on the Applications page. The daily scrape reads those emails and adds the postings. Open and apply to those yourself.
+**LinkedIn, Indeed and JobStreet.** Their terms forbid automated visits, so the app never opens them. Instead, let them email you: on each site, search for your role with *Singapore* as the location, and turn on the **job alert** (daily, by email) to the Gmail you connected on the Job Tracker page. The daily scrape reads those emails and adds the postings. Open and apply to those yourself.
 
 **Job boards (opt-in).** You can also let the app read LinkedIn, Indeed and JobStreet search results directly. These sites' terms forbid it, so it is off by default and deliberately slow. Turn it on in **Settings → Job boards (opt-in)**:
 * *LinkedIn + Indeed* uses the JobSpy library (installed by setup). *JobStreet* reads its search page in a hidden browser.
@@ -204,7 +216,7 @@ About posting times: MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruite
 app/
   main.py            web app, API and the daily scheduler
   scrapers/          job sources and keyword matching pipeline
-  applications.py    the application tracker
+  applications.py    the job tracker
   gmail.py           read-only Gmail: replies and job-alert emails
   notify.py          Windows notifications
   matching.py        keyword matching, term detection, expired / timeframe logic

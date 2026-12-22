@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Agents · KiasuIntern{% endblock %}
+{% block title %}Agent Applications · KiasuIntern{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div class="grow"><h1>Application agents</h1><div class="sub">Agents fill applications in a browser window and ask you here when they need you</div></div>
+  <div class="grow"><h1>Agent applications</h1><div class="sub">Jobs you applied to with an agent. Each one is in your <a href="/tracker">Job Tracker</a> too.</div></div>
   <input type="url" id="any-url" placeholder="Paste any application URL to send an agent there" style="width:420px">
   <button class="primary" onclick="applyUrl(this)">Send agent</button>
 </div>
@@ -12,7 +12,7 @@
   form and are never saved or sent to the AI. Passwords, CAPTCHAs and consent checkboxes are always left for you in the browser window.
   Unless you turned on auto-submit, the agent waits for your review before submitting.</div>
 
-<div style="display:grid;grid-template-columns:340px 1fr;gap:18px">
+<div class="split">
   <div class="runlist" id="runs"></div>
   <div id="detail"><div class="panel empty">Select a run on the left.</div></div>
 </div>
@@ -30,7 +30,7 @@ async function loadRuns() {
       <div class="row"><b class="grow">${esc(r.company || 'Custom URL')}</b><span class="status st-${r.status}">${r.status.replace(/_/g, ' ')}</span></div>
       <div class="small">${esc(r.title || r.start_url)}</div>
       <div class="muted small">#${r.id} · ${fmtTime(r.created_at)}${r.pending_inputs ? ` · <b style="color:var(--warn)">${r.pending_inputs} question(s)</b>` : ''}</div>
-    </div>`).join('') : '<div class="panel empty">No agents yet. Press <b>Apply</b> on a posting.</div>';
+    </div>`).join('') : '<div class="panel empty">No agent applications yet. Press <b>Apply with agent</b> on a posting.</div>';
   if (sel) loadDetail();
 }
 
@@ -72,7 +72,7 @@ async function loadDetail() {
         <div class="small"><a href="${esc(r.current_url || r.start_url)}" target="_blank" rel="noopener">${esc((r.current_url || r.start_url).slice(0, 110))}</a></div></div>
         <span class="status st-${r.status}" style="font-size:14px">${r.status.replace(/_/g, ' ')}</span></div>
       ${r.message ? `<div class="${waiting ? 'callout' : 'callout info'}" style="margin:12px 0 0">${esc(r.message)}</div>` : ''}
-      <div class="row" style="margin-top:12px">${actions}</div>
+      <div class="row" style="margin-top:12px">${actions}${r.application_id ? `<a class="btn" href="/tracker/${r.application_id}">Open in Job Tracker</a>` : ''}</div>
     </div>
     ${form}
     <div class="panel"><h2>Activity</h2>${r.events.slice().reverse().map(e => `

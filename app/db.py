@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
     is_intern INTEGER DEFAULT 0,        -- 1 = the source labels it an internship (the title may not)
-    app_status TEXT DEFAULT 'new',      -- new/saved/applying/applied/assessment/interview/offer/rejected/withdrawn/ignored
+    description_by_you INTEGER DEFAULT 0, -- 1 = you pasted the description; scrapes leave it alone
+    app_status TEXT DEFAULT 'new',      -- new/saved (shown as "To apply")/applying/applied/assessment/interview/offer/rejected/withdrawn/ignored
     notes TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_posted ON jobs(posted_at);
@@ -128,8 +129,8 @@ CREATE TABLE IF NOT EXISTS emails (
     sent_at TEXT
 );
 
--- Applications you have made. For a posting in this app (job_id set) the status lives in jobs.app_status,
--- so the Postings page and the tracker can never disagree; `status` is used for applications added by hand.
+-- The job tracker. For a posting in this app (job_id set) the status and notes live in jobs.app_status and jobs.notes,
+-- so the Postings page and the tracker can never disagree; `status` and `notes` are used for jobs added by hand.
 CREATE TABLE IF NOT EXISTS applications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id INTEGER UNIQUE,
@@ -137,7 +138,8 @@ CREATE TABLE IF NOT EXISTS applications (
     role TEXT,
     url TEXT,
     status TEXT DEFAULT 'applied',
-    applied_at TEXT,                    -- ISO date (Singapore)
+    applied_at TEXT,                    -- ISO date (Singapore); empty until you have applied
+    via_agent INTEGER DEFAULT 0,        -- 1 = an agent filled in the application
     next_step TEXT,
     next_step_date TEXT,                -- ISO date
     notes TEXT DEFAULT '',
@@ -219,7 +221,8 @@ def tx():
 
 MIGRATIONS = {
     "jobs": {"period_start": "TEXT", "period_end": "TEXT", "period_estimated": "INTEGER DEFAULT 0",
-             "period_basis": "TEXT", "board": "TEXT", "is_intern": "INTEGER DEFAULT 0"},
+             "period_basis": "TEXT", "board": "TEXT", "is_intern": "INTEGER DEFAULT 0", "description_by_you": "INTEGER DEFAULT 0"},
+    "applications": {"via_agent": "INTEGER DEFAULT 0"},
 }
 
 

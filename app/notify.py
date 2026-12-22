@@ -24,7 +24,7 @@ $n = New-Object Windows.UI.Notifications.ToastNotification $x
 """
 
 
-def toast(title: str, body: str, path: str = "/applications") -> bool:
+def toast(title: str, body: str, path: str = "/tracker") -> bool:
     """Show a Windows notification. Returns False if it could not be shown (the app's own badge still appears)."""
     if sys.platform != "win32":
         return False

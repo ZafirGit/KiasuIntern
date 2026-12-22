@@ -1,6 +1,6 @@
 """Gmail (read-only): watches for replies to your applications and reads job-alert emails.
 
-Setup is a one-time Google sign-in on the Applications page. GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET come
+Setup is a one-time Google sign-in on the Job Tracker page. GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET come
 from .env, and the sign-in token is written back to .env (never to the database, never returned by the API).
 The only permission requested is gmail.readonly, so this app cannot send, delete or change anything.
 
@@ -360,8 +360,8 @@ def _check(full: bool) -> int:
                    "category, received_at, seen, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                    (msg["id"], msg["thread_id"], app["id"] if app else None, msg["from_name"], msg["from_email"],
                     msg["subject"][:300], msg["snippet"][:300], cat, msg["received_at"],
-                    # an automatic "we received it" for something already tracked isn't news
-                    int(cat == "received" and app is not None), db.now_iso()))
+                    # an automatic "we received it" isn't news, unless the job is still marked "to apply"
+                    int(cat == "received" and app is not None and app["status"] not in applications.TO_APPLY), db.now_iso()))
         found.append((msg, app, cat))
     if get_settings().get("notify_desktop", True):
         _announce([f for f in found if f[2] != "received"], first=not st.get("baseline"))
@@ -372,11 +372,11 @@ def _announce(found: list[tuple], first: bool) -> None:
     if not found:
         return
     if first or len(found) > 3:
-        notify.toast(f"{len(found)} replies to your applications", "Open the Applications page to read them.")
+        notify.toast(f"{len(found)} replies to your applications", "Open Job Tracker to read them.")
         return
     for msg, app, cat in found:
         if app:
-            notify.toast(f"{app['company']}: {LABEL[cat]}", msg["subject"], f"/applications#{app['id']}")
+            notify.toast(f"{app['company']}: {LABEL[cat]}", msg["subject"], f"/tracker/{app['id']}")
 
 
 def link_unmatched(app_id: int) -> None:

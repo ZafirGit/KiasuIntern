@@ -87,6 +87,8 @@ app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
 # http://127.0.0.1:8765/demo/posting.html
 app.mount("/demo", StaticFiles(directory=str(ROOT / "tests" / "mock_site"), html=True), name="demo")
 templates = Jinja2Templates(directory=str(ROOT / "templates"))
+# Added to script and style links, so the browser never pairs a new page with an old, cached script.
+templates.env.globals["assets"] = str(int(max(p.stat().st_mtime for p in (ROOT / "static").iterdir())))
 
 
 @app.exception_handler(gmail.GmailError)
@@ -118,9 +120,22 @@ def page_job(request: Request, job_id: int):
     return _page(request, "job.html", job_id=job_id, active="jobs", statuses=applications.JOB_STATUSES)
 
 
-@app.get("/applications", response_class=HTMLResponse)
+@app.get("/tracker", response_class=HTMLResponse)
+def page_tracker(request: Request):
+    return _page(request, "tracker.html", statuses=applications.TRACKED)
+
+
+@app.get("/tracker/{app_id}", response_class=HTMLResponse)
+def page_tracked_job(request: Request, app_id: int):
+    if not applications.get(app_id):
+        return RedirectResponse("/tracker")
+    return _page(request, "tracked_job.html", app_id=app_id, active="tracker", statuses=applications.TRACKED)
+
+
+@app.get("/applications")
 def page_applications(request: Request):
-    return _page(request, "applications.html", statuses=applications.TRACKED)
+    """The old address of the Job Tracker (bookmarks and earlier notifications)."""
+    return RedirectResponse("/tracker")
 
 
 @app.get("/agents", response_class=HTMLResponse)
@@ -163,7 +178,16 @@ def _decorate(job: dict, s: dict) -> dict:
     st, reasons = posting_status(job, s)
     job["status"], job["status_reasons"] = st, reasons
     job.pop("description", None)
+    # Agents never open LinkedIn, Indeed and similar boards: you apply to those yourself.
+    job["agent_ok"] = bool(job.get("apply_url") or job.get("url")) and not documents.no_automation(job.get("apply_url") or job["url"])
     return job
+
+
+def _tracked_ids() -> dict[int, int]:
+    """Posting id -> tracker id, for postings that are in the tracker."""
+    marks = ",".join("?" * len(applications.TRACKED))
+    return {r["job_id"]: r["id"] for r in db.query(
+        f"SELECT a.id, a.job_id FROM applications a JOIN jobs j ON j.id=a.job_id WHERE j.app_status IN ({marks})", applications.TRACKED)}
 
 
 @app.get("/api/jobs")
@@ -189,6 +213,9 @@ def api_jobs(q: str = "", show_expired: bool = True, show_oot: bool = True,
     sql += f" ORDER BY {order} LIMIT ?"
     params.append(limit)
     rows = [_decorate(r, s) for r in db.query(sql, params)]
+    tracked = _tracked_ids()
+    for r in rows:
+        r["application_id"] = tracked.get(r["id"])
     counts = {"active": 0, "out_of_timeframe": 0, "expired": 0}
     for r in rows:
         counts[r["status"]] += 1
@@ -210,6 +237,8 @@ def api_job(job_id: int):
     job["description"] = desc
     job["documents"] = db.query("SELECT * FROM documents WHERE job_id=? ORDER BY id DESC", (job_id,))
     job["runs"] = db.query("SELECT * FROM agent_runs WHERE job_id=? ORDER BY id DESC", (job_id,))
+    job["application_id"] = _tracked_ids().get(job_id)
+    job["no_automation"] = documents.no_automation(job.get("url") or "")
     return job
 
 
@@ -229,12 +258,30 @@ def api_job_update(job_id: int, body: dict = Body(...)):
     return {"ok": True}
 
 
+@app.post("/api/jobs/{job_id}/track")
+def api_job_track(job_id: int):
+    """Add to Job Tracker. No agent starts."""
+    _job(job_id)
+    return {"application_id": applications.track(job_id)}
+
+
+@app.put("/api/jobs/{job_id}/description")
+def api_job_set_description(job_id: int, body: dict = Body(...)):
+    """A description you pasted, for postings the app may not read itself."""
+    job = _job(job_id)
+    if not (body.get("description") or "").strip():
+        raise HTTPException(400, "Paste the job description first")
+    applications.set_description(job_id, body["description"])
+    scrapers.refresh_period(job["uid"])
+    return {"ok": True}
+
+
 @app.post("/api/jobs/{job_id}/description")
 def api_job_fetch_description(job_id: int):
     job = db.query_one("SELECT * FROM jobs WHERE id=?", (job_id,))
     if not job:
         raise HTTPException(404)
-    job["description"] = ""
+    job["description"], job["description_by_you"] = "", 0
     text = documents.ensure_description(job)
     return {"description": text}
 
@@ -258,8 +305,10 @@ def api_job_add(body: dict = Body(...)):
         "deadline, matched_keywords, first_seen, last_seen, app_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (uid, "manual", company, title, body.get("location", "Singapore"), url, url, body.get("description", ""),
          "[]", per.get("start"), per.get("end"), int(bool(per.get("estimated"))), per.get("basis"),
-         body.get("posted_at") or None, body.get("deadline") or None, json.dumps(["added manually"]), now, now, "saved"))
-    return db.query_one("SELECT id FROM jobs WHERE uid=?", (uid,))
+         body.get("posted_at") or None, body.get("deadline") or None, json.dumps(["added manually"]), now, now, "new"))
+    job = db.query_one("SELECT id FROM jobs WHERE uid=?", (uid,))
+    applications.track(job["id"])  # you found it yourself, so you mean to apply
+    return job
 
 
 # ------------------------------------------------------------------ scrape
@@ -397,12 +446,16 @@ def _job(job_id: int) -> dict:
 
 @app.post("/api/jobs/{job_id}/tailor")
 def api_tailor(job_id: int):
-    return documents.tailor_resume(_job(job_id))
+    doc = documents.tailor_resume(_job(job_id))
+    applications.track(job_id)
+    return doc
 
 
 @app.post("/api/jobs/{job_id}/cover")
 def api_cover(job_id: int, body: dict = Body(default={})):
-    return documents.cover_letter(_job(job_id), body.get("instructions", ""))
+    doc = documents.cover_letter(_job(job_id), body.get("instructions", ""))
+    applications.track(job_id)
+    return doc
 
 
 @app.get("/api/docs")
@@ -472,8 +525,10 @@ def api_agents():
                     "ORDER BY r.id DESC LIMIT 100")
     pending = db.query("SELECT run_id, COUNT(*) n FROM input_requests WHERE status='pending' GROUP BY run_id")
     pmap = {p["run_id"]: p["n"] for p in pending}
+    tracked = _tracked_ids()
     for r in runs:
         r["pending_inputs"] = pmap.get(r["id"], 0)
+        r["application_id"] = tracked.get(r["job_id"])
     return runs
 
 
@@ -488,6 +543,7 @@ def api_agent(run_id: int):
     for q in reqs:
         q["options"] = db.jloads(q["options"], [])
     r["requests"] = reqs
+    r["application_id"] = _tracked_ids().get(r["job_id"])
     return r
 
 
@@ -578,6 +634,15 @@ def api_application_delete(app_id: int):
     return {"ok": True}
 
 
+@app.post("/api/applications/{app_id}/posting")
+def api_application_posting(app_id: int, body: dict = Body(default={})):
+    """A job added by hand gets its own posting, so its resume, contacts and emails can be kept with it."""
+    try:
+        return {"job_id": applications.make_posting(app_id, body.get("description") or "")}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/mail/{mid}/seen")
 def api_mail_seen(mid: int):
     db.execute("UPDATE mail_messages SET seen=1 WHERE id=?", (mid,))
@@ -603,7 +668,7 @@ def gmail_callback(state: str = "", code: str = "", error: str = ""):
             scheduler.add_job(gmail.check_mail, kwargs={"full": True}, id="gmail_first", replace_existing=True)
         except gmail.GmailError as e:
             msg = str(e)
-    return RedirectResponse("/applications?" + (f"gmail_error={quote(msg)}" if msg else "gmail=connected"))
+    return RedirectResponse("/tracker?" + (f"gmail_error={quote(msg)}" if msg else "gmail=connected"))
 
 
 @app.post("/api/gmail/check")
@@ -696,9 +761,11 @@ def _email(eid: int) -> dict:
 
 
 @app.get("/api/emails")
-def api_emails():
+def api_emails(job_id: int | None = None):
+    where = "WHERE e.job_id=? " if job_id else ""
     return db.query("SELECT e.id, e.job_id, e.to_email, e.to_name, e.subject, e.status, e.updated_at, e.sent_at, "
-                    "j.company, j.title AS job_title FROM emails e LEFT JOIN jobs j ON j.id=e.job_id ORDER BY e.id DESC")
+                    f"j.company, j.title AS job_title FROM emails e LEFT JOIN jobs j ON j.id=e.job_id {where}ORDER BY e.id DESC",
+                    (job_id,) if job_id else ())
 
 
 @app.get("/api/emails/{eid}")
@@ -714,6 +781,7 @@ def api_email_draft(body: dict = Body(...)):
         documents.ensure_description(job)
         job = _job(job["id"])
     e = outreach.draft_email(job, contact, body.get("instructions", ""))
+    applications.track(job["id"])
     return _email(e["id"])
 
 
