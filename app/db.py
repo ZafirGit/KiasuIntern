@@ -68,11 +68,17 @@ CREATE TABLE IF NOT EXISTS documents (
     updated_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS writing_samples (
+-- Jobs, projects and other things you have done that are not in the master resume.
+CREATE TABLE IF NOT EXISTS experience_bank (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT,
-    content TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    kind TEXT NOT NULL,                 -- job / project (may be swapped into a resume) / other (cover letters only)
+    title TEXT NOT NULL,
+    organisation TEXT DEFAULT '',
+    location TEXT DEFAULT '',
+    dates TEXT DEFAULT '',              -- as you would write them on the resume
+    details TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS agent_runs (

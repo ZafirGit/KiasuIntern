@@ -16,6 +16,7 @@ import time
 # Free-tier Gemini models (Google AI Studio, Dec 2026). The first one that works is used;
 # if a model is unavailable for your key or out of free quota, the next one is tried.
 GEMINI_DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+GEMINI_TIMEOUT = 90  # seconds to wait for one model before trying the next (a busy model may never answer)
 CLAUDE_DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -85,11 +86,12 @@ _dead_models: dict[str, float] = {}  # model -> time it failed with quota/not-fo
 
 
 def _gemini(system: str, prompt: str, max_tokens: int, effort: str, schema: dict | None) -> str:
+    import httpx
     from google import genai
     from google.genai import errors, types
 
     key = _env("GEMINI_API_KEY") or _env("GOOGLE_API_KEY")
-    client = genai.Client(api_key=key)
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT * 1000))
     models = [_env("GEMINI_MODEL")] if _env("GEMINI_MODEL") else GEMINI_DEFAULT_MODELS
     level = {"low": "LOW", "medium": "MEDIUM", "high": "HIGH"}.get(effort, "MEDIUM")
     last_err = "unknown error"
@@ -126,7 +128,12 @@ def _gemini(system: str, prompt: str, max_tokens: int, effort: str, schema: dict
                     continue  # e.g. this model doesn't take a thinking level: retry without it
                 raise LLMError(f"Gemini error {code}: {msg[:300]}") from e
             except errors.ServerError as e:
+                _dead_models[model] = time.time() - 480  # overloaded: skip it for 2 minutes, not 10
                 last_err = f"Gemini server error ({model}): {str(e)[:200]}"
+                break
+            except httpx.TimeoutException:
+                _dead_models[model] = time.time()
+                last_err = f"no answer in time ({model})"
                 break
             except LLMError:
                 raise

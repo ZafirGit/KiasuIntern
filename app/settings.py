@@ -131,7 +131,6 @@ PROFILE_DEFAULTS: dict = {
     "extra_answers": "",  # free text: anything else agents may use, e.g. "Willing to relocate: Yes"
     "master_resume_text": "",
     "master_resume_file": "",
-    "voice_profile": "",
 }
 
 
@@ -186,7 +185,7 @@ def update_settings(patch: dict) -> dict:
 
 
 def get_profile() -> dict:
-    return _get("profile", PROFILE_DEFAULTS)
+    return {k: v for k, v in _get("profile", PROFILE_DEFAULTS).items() if k in PROFILE_DEFAULTS}
 
 
 def update_profile(patch: dict) -> dict:

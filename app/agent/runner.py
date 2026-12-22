@@ -587,7 +587,7 @@ class ApplyAgent:
                     ask.append((f, "unknown", False))
             return auto, ask
         prof = {k: v for k, v in self.profile.items()
-                if k not in ("master_resume_text", "master_resume_file", "voice_profile") and v}
+                if k not in ("master_resume_text", "master_resume_file") and v}
         items = []
         for f in unknown:
             items.append({"key": f["key"], "label": f["label"][:300], "type": f.get("kind"),

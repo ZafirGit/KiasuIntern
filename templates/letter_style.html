@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Cover letter style · KiasuIntern{% endblock %}
+{% block content %}
+<div class="page-head"><div class="grow"><div class="small"><a href="/profile">← Profile &amp; voice</a></div>
+  <h1>Cover letter style</h1><div class="sub">Pick the paragraphs you prefer, and your letters will be written that way</div></div></div>
+
+<div class="panel" id="survey" style="display:none">
+  <div class="row small muted"><span id="step" class="grow"></span><button class="sm ghost" id="to-summary" onclick="showSummary()">See my choices</button></div>
+  <div class="progress" role="progressbar" aria-label="Survey progress" aria-valuemin="0"><div id="bar"></div></div>
+  <h2 id="question" tabindex="-1"></h2>
+  <p class="muted small" style="margin-top:0">Both say the same thing in different ways. Judge how they sound: the people and projects are made up and never go in your letters.</p>
+  <div class="grid2" id="options"></div>
+  <div class="row" style="margin-top:16px"><button id="back" onclick="go(at - 1)">Back</button><span class="grow"></span>
+    <button onclick="pick('skip', this)">No preference</button></div>
+</div>
+
+<div class="panel" id="summary" style="display:none">
+  <h2 id="sum-title"></h2>
+  <p class="muted small" id="sum-text" style="margin-top:0"></p>
+  <table><thead><tr><th>About</th><th>You prefer</th><th></th></tr></thead><tbody id="sum-rows"></tbody></table>
+  <div class="row" style="margin-top:16px"><button class="primary" id="continue" onclick="go(firstOpen())">Continue the survey</button>
+    <a class="btn" href="/tracker">Go to Job Tracker</a><span class="grow"></span>
+    <button class="danger" id="reset" onclick="startOver(this)">Start over</button></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let rounds = [], answers = {}, at = 0, single = false;  // single: changing one choice from the summary
+
+const firstOpen = () => rounds.findIndex(r => !answers[r.id]);
+const cap = s => s[0].toUpperCase() + s.slice(1);
+
+async function load() {
+  ({ rounds, answers } = await api('/api/letter-style'));
+  const n = Object.keys(answers).length;
+  n && firstOpen() < 0 ? showSummary() : go(Math.max(0, firstOpen()));
+}
+
+function go(i, only = false) {
+  at = i; single = only;
+  const r = rounds[i];
+  $('survey').style.display = ''; $('summary').style.display = 'none';
+  $('step').textContent = `Question ${i + 1} of ${rounds.length}`;
+  $('bar').style.width = (100 * i / rounds.length) + '%';
+  $('bar').parentElement.setAttribute('aria-valuemax', rounds.length); $('bar').parentElement.setAttribute('aria-valuenow', i);
+  $('question').textContent = r.question;
+  $('options').innerHTML = ['a', 'b'].map(k => `<button class="choice ${answers[r.id] === k ? 'sel' : ''}" aria-pressed="${answers[r.id] === k}" onclick="pick('${k}', this)">
+      <span class="tag">Option ${k.toUpperCase()}</span>${r[k].text.split('\n\n').map(p => `<span class="para">${esc(p)}</span>`).join('')}</button>`).join('');
+  $('back').style.visibility = i && !only ? '' : 'hidden';
+  $('to-summary').style.display = Object.keys(answers).length ? '' : 'none';
+}
+
+async function pick(choice, btn) {
+  await busy(btn, async () => {
+    ({ answers } = await api('/api/letter-style', { method: 'POST', body: { round: rounds[at].id, pick: choice } }));
+    if (single || at + 1 >= rounds.length) return showSummary();
+    go(at + 1); $('question').focus();
+  });
+}
+
+function showSummary() {
+  const done = firstOpen() < 0;
+  $('survey').style.display = 'none'; $('summary').style.display = '';
+  $('sum-title').textContent = done ? 'Your cover letter style' : 'Your choices so far';
+  $('sum-text').textContent = 'New cover letters, outreach emails and form answers follow these choices. Letters you already have stay as they are.';
+  $('sum-rows').innerHTML = rounds.map((r, i) => {
+    const a = answers[r.id];
+    const label = a === 'skip' ? '<span class="muted">No preference</span>' : a ? `<b>${esc(r[a].label)}</b>` : '<span class="muted">Not answered yet</span>';
+    return `<tr><td>${esc(cap(r.trait))}</td><td>${label}</td><td style="text-align:right">
+      <button class="sm" onclick="go(${i}, true)" aria-label="${a ? 'Change' : 'Answer'}: ${esc(r.trait)}">${a ? 'Change' : 'Answer'}</button></td></tr>`;
+  }).join('');
+  $('continue').style.display = done ? 'none' : '';
+  $('reset').style.display = Object.keys(answers).length ? '' : 'none';
+}
+
+async function startOver(btn) {
+  if (!confirm('Clear all your choices and take the survey again?')) return;
+  await busy(btn, async () => { await api('/api/letter-style', { method: 'DELETE' }); answers = {}; go(0); });
+}
+load();
+</script>
+{% endblock %}

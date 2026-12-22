@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Profile · KiasuIntern{% endblock %}
 {% block content %}
-<div class="page-head"><div class="grow"><h1>Profile &amp; voice</h1><div class="sub">What agents fill in, your master resume, and how you write</div></div></div>
+<div class="page-head"><div class="grow"><h1>Profile &amp; voice</h1><div class="sub">What agents fill in, your resume and experience, and how you write</div></div></div>
 <div class="callout info small">Agents fill forms from this page. Keep only <b>non-sensitive</b> details here. Things like your
   address, NRIC/passport number, date of birth, gender or salary expectations are deliberately not stored: the agent asks you
   for them every time.</div>
@@ -19,7 +19,7 @@
   <div>
     <div class="panel">
       <h2>Master resume</h2>
-      <p class="muted small" style="margin-top:0">Upload your full resume (PDF or DOCX). Every tailored resume is built from this, and
+      <p class="muted small" style="margin-top:0">Upload your full resume (PDF or DOCX). Every tailored resume keeps its format, and
         agents upload it when there is no tailored one. Check the extracted text below and fix anything the PDF reader got wrong.</p>
       <div class="row"><input type="file" id="resume-file" accept=".pdf,.docx,.txt,.md"><button onclick="uploadResume(this)">Upload</button>
         <span id="resume-name" class="muted small"></span></div>
@@ -28,21 +28,41 @@
     </div>
 
     <div class="panel">
+      <div class="row" style="margin-bottom:8px"><h2 class="grow" style="margin:0">More experience</h2>
+        <button class="sm" onclick="editExp()">Add</button></div>
+      <p class="muted small" style="margin-top:0">Jobs, projects and anything else that isn’t in your master resume. When you tailor a resume, the AI
+        swaps in a job or project from here if it fits that role clearly better. Your master resume itself never changes.</p>
+      <div id="bank"></div>
+    </div>
+
+    <div class="panel">
       <h2>Your writing voice</h2>
-      <p class="muted small" style="margin-top:0">Add 2–5 things you wrote yourself: old cover letters, personal statements, essays,
-        LinkedIn posts, even long messages. The AI studies them so cover letters and form answers sound like you.</p>
-      <input type="text" id="s-title" placeholder="Title (e.g. 'Scholarship essay 2025')" style="width:100%">
-      <textarea id="s-content" placeholder="Paste text here…" style="margin-top:6px"></textarea>
-      <div class="row" style="margin-top:6px"><span class="muted small">or upload</span><input type="file" id="s-file" accept=".pdf,.docx,.txt,.md">
-        <button onclick="addSample(this)">Add sample</button></div>
-      <div id="samples" style="margin-top:10px"></div>
-      <div class="row" style="margin-top:12px"><button class="primary" onclick="buildVoice(this)">Analyse my voice</button>
-        <span class="muted small">Re-run after adding samples.</span></div>
-      <label class="f" style="margin-top:10px">Voice style guide (editable)<textarea id="p-voice_profile" style="min-height:180px"></textarea></label>
-      <div class="row" style="margin-top:8px"><button class="sm" onclick="saveProfile(this)">Save style guide</button></div>
+      <p class="muted small" style="margin-top:0">Choose between pairs of paragraphs to set the tone and style of your cover letters. Outreach emails and
+        form answers follow it too. It takes about 3 minutes.</p>
+      <div id="style-now" class="small" style="margin-bottom:12px"></div>
+      <a class="btn primary" href="/profile/letter-style" id="style-link">Customise cover letter style</a>
     </div>
   </div>
 </div>
+
+<dialog id="exp-dlg" aria-labelledby="exp-head">
+  <h2 id="exp-head"></h2>
+  <form onsubmit="saveExp(event)">
+    <label class="f">What is it?<select id="x-kind" onchange="expKind()">
+      <option value="job">Work experience</option><option value="project">Project</option><option value="other">Something else</option></select></label>
+    <p class="muted small" id="x-hint" style="margin:6px 0 0"></p>
+    <label class="f" style="margin-top:10px"><span id="x-title-l"></span><input type="text" id="x-title" required></label>
+    <div class="grid2" style="margin-top:10px;gap:10px">
+      <label class="f"><span id="x-org-l"></span><input type="text" id="x-organisation"></label>
+      <label class="f">Dates (optional)<input type="text" id="x-dates" placeholder="e.g. May 2025 - Aug 2025"></label>
+    </div>
+    <label class="f" style="margin-top:10px">Location (optional)<input type="text" id="x-location"></label>
+    <label class="f" style="margin-top:10px">What you did<textarea id="x-details" required style="min-height:150px"
+      placeholder="What you built or were responsible for, the tools you used, and results with real numbers if you have them. Rough notes are fine."></textarea></label>
+    <div class="row" style="margin-top:14px"><button class="primary" id="x-save">Save</button>
+      <button type="button" onclick="document.getElementById('exp-dlg').close()">Cancel</button></div>
+  </form>
+</dialog>
 
 <script>
 const FIELDS = [
@@ -56,12 +76,9 @@ const FIELDS = [
 document.getElementById('pf').innerHTML = FIELDS.map(([k, l]) => `<label class="f">${l}<input type="text" id="p-${k}"></label>`).join('');
 
 async function load() {
-  const { profile, samples } = await api('/api/profile');
+  const { profile } = await api('/api/profile');
   for (const k of Object.keys(profile)) { const el = document.getElementById('p-' + k); if (el) el.value = profile[k] || ''; }
   document.getElementById('resume-name').textContent = profile.master_resume_file ? 'Current: ' + profile.master_resume_file : 'No file uploaded';
-  document.getElementById('samples').innerHTML = samples.length ? samples.map(s => `<div class="row small" style="padding:3px 0">
-    <span class="grow"><b>${esc(s.title || 'Untitled')}</b> <span class="muted">${s.content.split(/\s+/).length} words</span></span>
-    <button class="sm danger" onclick="delSample(${s.id})">Remove</button></div>`).join('') : '<div class="muted small">No samples yet.</div>';
 }
 
 async function saveProfile(btn) {
@@ -81,26 +98,55 @@ async function uploadResume(btn) {
   });
 }
 
-async function addSample(btn) {
-  const fd = new FormData();
-  fd.append('title', document.getElementById('s-title').value);
-  fd.append('content', document.getElementById('s-content').value);
-  const f = document.getElementById('s-file').files[0];
-  if (f) fd.append('file', f);
-  await busy(btn, async () => {
-    await api('/api/samples', { method: 'POST', body: fd });
-    document.getElementById('s-title').value = ''; document.getElementById('s-content').value = ''; document.getElementById('s-file').value = '';
-    toast('Sample added'); load();
+// ---- experience bank
+const KINDS = { job: 'Work experience', project: 'Project', other: 'Something else' };
+let bank = [], editing = null;
+const el = id => document.getElementById(id);
+
+async function loadBank() {
+  bank = await api('/api/experience');
+  el('bank').innerHTML = bank.length ? bank.map(e => `<div class="bank-item">
+    <div class="grow"><b>${esc(e.title)}</b><div class="muted small">${esc([KINDS[e.kind], e.organisation, e.dates].filter(Boolean).join(' · '))}</div></div>
+    <button class="sm" onclick="editExp(${e.id})" aria-label="Edit ${esc(e.title)}">Edit</button>
+    <button class="sm danger" onclick="delExp(${e.id}, this)" aria-label="Remove ${esc(e.title)}">Remove</button></div>`).join('')
+    : '<div class="muted small">Nothing added yet. Until you add something, the AI only works with your master resume.</div>';
+}
+function expKind() {
+  const k = el('x-kind').value;
+  el('x-title-l').textContent = { job: 'Job title', project: 'Project name', other: 'Name' }[k];
+  el('x-org-l').textContent = { job: 'Company', project: 'School, club or company (optional)', other: 'Organisation (optional)' }[k];
+  el('x-hint').textContent = k === 'other' ? 'Awards, activities, courses and so on. These are used in cover letters and form answers only: tailoring never changes those sections of your resume.' : '';
+}
+function editExp(id) {
+  editing = id || null;
+  const e = bank.find(b => b.id === id) || { kind: 'job' };
+  for (const k of ['kind', 'title', 'organisation', 'dates', 'location', 'details']) el('x-' + k).value = e[k] || '';
+  el('exp-head').textContent = id ? 'Edit experience' : 'Add experience';
+  expKind(); el('exp-dlg').showModal();
+}
+async function saveExp(ev) {
+  ev.preventDefault();
+  const body = {};
+  for (const k of ['kind', 'title', 'organisation', 'dates', 'location', 'details']) body[k] = el('x-' + k).value;
+  await busy(el('x-save'), async () => {
+    await api('/api/experience' + (editing ? '/' + editing : ''), { method: editing ? 'PUT' : 'POST', body });
+    el('exp-dlg').close(); toast('Saved'); await loadBank();
   });
 }
-async function delSample(id) { await api('/api/samples/' + id, { method: 'DELETE' }); load(); }
-async function buildVoice(btn) {
-  await busy(btn, async () => {
-    const r = await api('/api/voice', { method: 'POST' });
-    document.getElementById('p-voice_profile').value = r.voice_profile;
-    toast('Voice profile updated');
-  });
+async function delExp(id, btn) {
+  if (!confirm(`Remove “${bank.find(b => b.id === id).title}”?`)) return;
+  await busy(btn, async () => { await api('/api/experience/' + id, { method: 'DELETE' }); await loadBank(); });
 }
+
+// ---- cover letter style
+async function loadStyle() {
+  const { rounds, answers } = await api('/api/letter-style');
+  const n = Object.keys(answers).length, picks = rounds.filter(r => r[answers[r.id]]).map(r => r[answers[r.id]].label);
+  el('style-now').innerHTML = picks.map(l => `<span class="pill kw">${esc(l)}</span>`).join('')
+    + (n ? (n < rounds.length ? `<div class="muted" style="margin-top:6px">${n} of ${rounds.length} questions answered</div>` : '') : '<span class="muted">Not set yet. Letters use a natural, polite student tone.</span>');
+  el('style-link').textContent = !n ? 'Customise cover letter style' : n < rounds.length ? 'Continue the survey' : 'Change my style';
+}
+loadBank(); loadStyle();
 load();
 </script>
 {% endblock %}

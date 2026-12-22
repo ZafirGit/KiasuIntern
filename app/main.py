@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import applications, contacts, db, documents, gmail, llm, notify, outreach, scrapers
+from . import applications, contacts, db, documents, gmail, letter_style, llm, notify, outreach, scrapers
 from .agent import runner
 from .config import ROOT, SCREENSHOT_DIR, UPLOAD_DIR
 from .matching import internship_period, location_allowed, match_keywords, posting_status
@@ -148,6 +148,11 @@ def page_agents(request: Request):
 @app.get("/profile", response_class=HTMLResponse)
 def page_profile(request: Request):
     return _page(request, "profile.html")
+
+
+@app.get("/profile/letter-style", response_class=HTMLResponse)
+def page_letter_style(request: Request):
+    return _page(request, "letter_style.html", active="profile")
 
 
 @app.get("/contacts", response_class=HTMLResponse)
@@ -423,7 +428,7 @@ def api_suggestions_decide(body: dict = Body(...)):
 # ----------------------------------------------------------------- profile
 @app.get("/api/profile")
 def api_profile():
-    return {"profile": get_profile(), "samples": db.query("SELECT * FROM writing_samples ORDER BY id DESC")}
+    return {"profile": get_profile()}
 
 
 @app.post("/api/profile")
@@ -445,30 +450,62 @@ def api_profile_resume(file: UploadFile = File(...)):
     return {"text": text, "file": name}
 
 
-@app.post("/api/samples")
-def api_sample_add(title: str = Form(""), content: str = Form(""), file: UploadFile | None = File(None)):
-    if file is not None and file.filename:
-        tmp = UPLOAD_DIR / f"sample_{Path(file.filename).name}"
-        with tmp.open("wb") as fh:
-            shutil.copyfileobj(file.file, fh)
-        content = documents.extract_text(tmp)
-        title = title or file.filename
-    if len(content.strip()) < 50:
-        raise HTTPException(400, "Sample is too short (need at least a paragraph)")
-    db.execute("INSERT INTO writing_samples(title, content, created_at) VALUES(?,?,?)",
-               (title, content.strip(), db.now_iso()))
+# The experience bank: jobs, projects and more that the resume tailoring may swap in.
+def _experience(body: dict) -> dict:
+    e = {k: str(body.get(k) or "").strip() for k in ("kind", "title", "organisation", "location", "dates", "details")}
+    if e["kind"] not in ("job", "project", "other"):
+        raise HTTPException(400, "Choose a job, a project or something else")
+    if not e["title"] or not e["details"]:
+        raise HTTPException(400, "Fill in the title and what you did")
+    return e
+
+
+@app.get("/api/experience")
+def api_experience():
+    return db.query("SELECT * FROM experience_bank ORDER BY id DESC")
+
+
+@app.post("/api/experience")
+def api_experience_add(body: dict = Body(...)):
+    e, now = _experience(body), db.now_iso()
+    eid = db.execute("INSERT INTO experience_bank(kind, title, organisation, location, dates, details, created_at, updated_at) "
+                     "VALUES(?,?,?,?,?,?,?,?)", (*e.values(), now, now))
+    return db.query_one("SELECT * FROM experience_bank WHERE id=?", (eid,))
+
+
+@app.put("/api/experience/{eid}")
+def api_experience_save(eid: int, body: dict = Body(...)):
+    if not db.query_one("SELECT 1 FROM experience_bank WHERE id=?", (eid,)):
+        raise HTTPException(404)
+    db.execute("UPDATE experience_bank SET kind=?, title=?, organisation=?, location=?, dates=?, details=?, updated_at=? WHERE id=?",
+               (*_experience(body).values(), db.now_iso(), eid))
+    return db.query_one("SELECT * FROM experience_bank WHERE id=?", (eid,))
+
+
+@app.delete("/api/experience/{eid}")
+def api_experience_delete(eid: int):
+    db.execute("DELETE FROM experience_bank WHERE id=?", (eid,))
     return {"ok": True}
 
 
-@app.delete("/api/samples/{sid}")
-def api_sample_del(sid: int):
-    db.execute("DELETE FROM writing_samples WHERE id=?", (sid,))
+# The cover letter style survey
+@app.get("/api/letter-style")
+def api_letter_style():
+    return {"rounds": letter_style.ROUNDS, "answers": letter_style.answers()}
+
+
+@app.post("/api/letter-style")
+def api_letter_style_answer(body: dict = Body(...)):
+    try:
+        return {"answers": letter_style.answer(str(body.get("round")), str(body.get("pick")))}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/letter-style")
+def api_letter_style_clear():
+    letter_style.clear()
     return {"ok": True}
-
-
-@app.post("/api/voice")
-def api_voice():
-    return {"voice_profile": documents.build_voice_profile()}
 
 
 # --------------------------------------------------------------- documents

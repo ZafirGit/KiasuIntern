@@ -37,6 +37,7 @@ start_windows.bat
 .venv\Scripts\python tests\test_tracker.py
 .venv\Scripts\python tests\test_boards.py
 .venv\Scripts\python tests\test_companies.py
+.venv\Scripts\python tests\test_resume.py
 ```
 
 To set up by hand, `python -m venv .venv` works with the Anaconda Python. Then run `.venv\Scripts\pip install -r requirements.txt` and `.venv\Scripts\python -m playwright install chromium`.
@@ -74,14 +75,16 @@ app/
   applications.py  Job Tracker; for a linked posting the status and notes live in jobs.app_status and jobs.notes (always change the status with set_job_status)
   gmail.py         read-only Gmail: OAuth sign-in, reply matching and rule-based sorting (no AI). The sign-in token is in .env
   notify.py        Windows notifications
-  documents.py     job descriptions, resume tailoring, cover letters, voice profile, DOCX/PDF export
+  documents.py     job descriptions, resume tailoring (with the experience_bank table), cover letters, form answers, DOCX/PDF export
+  resume_check.py  checks a tailored resume against the master: only jobs, projects and a summary may change, no new numbers; puts back missing sections
+  letter_style.py  the cover letter style survey (made-up paragraph pairs) and how the AI should read the picks; used by letters, form answers and emails
   llm.py           provider dispatch: Gemini (default, model fallbacks) or Claude
   contacts.py      recruiter/HR contact finder
   outreach.py      email drafts, Gmail/mailto links, SMTP send
   agent/           browser.py (launch), fields.py (form extraction, sensitive-field rules), runner.py (agent queue and flow)
 templates/         Jinja pages: jobs, job, tracker (list), tracked_job (one job, with tabs), agents, contacts, emails, profile, settings, base
 static/            app.js (API helpers, SGT date formatting, status labels, agent badge), outreach.js (contacts and emails, shared by three pages), app.css
-tests/             test_core.py, test_tracker.py (Gmail and web pages are faked), test_boards.py (job boards, faked), test_companies.py (coverage and suggestions, faked) and mock_site/ (demo posting + application form)
+tests/             test_core.py, test_tracker.py (Gmail and web pages are faked), test_boards.py (job boards, faked), test_companies.py (coverage and suggestions, faked), test_resume.py (tailoring, experience bank, style survey; AI faked) and mock_site/ (demo posting + application form)
 simulator/         separate practice app: app.py (FastAPI, port 8770), flows.py (the flows), templates/, static/
 scripts/           Windows/macOS auto-start and scheduled-scrape helpers
 data/              runtime only (db, uploads, outputs, screenshots, browser profiles); gitignored
@@ -140,7 +143,7 @@ The app was built in a sandbox whose network blocked these services, so they hav
   - JobStreet returned 403 to plain HTTP (the page and the old `/api/jobsearch/v5` API) and to headless Chromium, so it shows "blocked". Its results are embedded in the search page as `window.SEEK_APOLLO_DATA` (GraphQL `jobSearchV7`); `parse_results()` was written against that shape but has only been run on test data. Do not add browser disguises or other workarounds for the block.
 - Workday sites other than OCBC. Workday answered "slow down" (429) during testing. All other sources were scraped for real on 20 Dec 2026.
 - Gmail: the Google sign-in, real replies, and the layout of real job-alert emails. Only tested with made-up messages (`tests/test_tracker.py`).
-- Real Gemini calls (no key in the sandbox): JSON-schema output, `thinking_level` config, and the model-fallback and error handling in `app/llm.py`.
+- Gemini's main models for resumes and letters. On 22 Dec 2026 `gemini-3.6-flash` and `gemini-3.8-flash` were overloaded (503 or no answer), so tailoring and letters were only tried for real on the flash-lite fallbacks. Resumes were good; letters sometimes overstated a detail, which is why `cover_letter` fact-checks each draft and lists what is left under "Please check".
 - Brave web search, and fetching real company websites in `app/contacts.py`. (Tavily and `discover.py` were used for real on 22 Dec 2026.)
 - Workable with more than two companies: it answered "slow down" (429) on 22 Dec 2026 after many checks, so `scrape_workable` stops and resumes like Workday.
 - SMTP sending through Gmail with an app password (`app/outreach.py`).

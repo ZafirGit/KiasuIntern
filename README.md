@@ -8,7 +8,7 @@ An all-in-one internship application platform for **Singapore** that runs on you
 * **Editable keywords**: software engineer intern, data engineer intern, product manager intern and ~30 more tech and tech-adjacent roles out of the box. Add or remove any of them in Settings.
 * **Highlights what's stale**: closed postings and passed deadlines are **red**, postings that are too old or start outside your chosen window are **amber**. They stay visible, and you can change the timeframe right on the dashboard.
 * **Agent applications** (optional): press **Apply with agent** and an agent opens a real browser window, follows the posting to the company's own application site (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, …), and fills in the form from your profile. It **stops and asks you in the app** for sensitive details (address, NRIC/passport, date of birth, gender/race, salary, …) and for anything it isn't sure about. By default it waits for your review before submitting.
-* **Tailored resumes and cover letters**: the AI (Google Gemini, free tier) rewrites your master resume for each posting (without inventing anything) and writes cover letters in **your own voice**, learned from writing samples you give it.
+* **Tailored resumes and cover letters**: the AI (Google Gemini, free tier) picks your most relevant jobs and projects for each posting, keeps your master resume's format on one page and never invents anything. Cover letters are written in **the style you pick** in a short survey.
 * **Recruiter & HR contacts** (new): for any posting, finds who to contact (recruiter or HR names, public LinkedIn profiles and emails) from the posting itself, the company's website and web search. Every contact shows where it came from and how sure the app is.
 * **Outreach emails** (new): the AI drafts a short, personal email to that contact. You read and edit it, then **you** press Send (and confirm), or open it in Gmail. Nothing is ever sent automatically.
 * **Job Tracker**: press **Add to Job Tracker** on a posting and everything about that job lives in one place: its tailored resume and cover letter, outreach emails, recruiter contacts, stage (to apply, applied, assessment, interview, offer, rejected, withdrawn), next steps, notes and history. Jobs an agent applied to are clearly marked **Applied with agent**.
@@ -37,7 +37,7 @@ You need about 15 minutes and an internet connection.
    * Restart the app (close the black window, double-click `start_windows.bat`). **Settings → AI, web search and email** should now show *Gemini · gemini-3.6-flash*.
    * The key never goes into the app's database or web pages. Don't share or upload the `.env` file.
    * **Free tier notes**: the app uses `gemini-3.6-flash` and automatically switches to another free model (3.8 Flash, 3.5 Flash-Lite, 3.1 Flash-Lite) if one is busy or hits its limit. The free tier allows a limited number of requests per minute and per day, which is plenty for one person; if you see a “rate limit” message, wait a minute and try again. To force a model, add `GEMINI_MODEL=...` to `.env`.
-   * **Privacy**: on Google's free tier, Google may use what you send to improve its products. The app never sends your sensitive details (address, NRIC, date of birth, etc.) to the AI, but your resume and writing samples are sent when you tailor documents. If that bothers you, enable billing on the key (Google then doesn't use your data) or use Claude instead (`ANTHROPIC_API_KEY=` plus `AI_PROVIDER=claude`).
+   * **Privacy**: on Google's free tier, Google may use what you send to improve its products. The app never sends your sensitive details (address, NRIC, date of birth, etc.) to the AI, but your resume (with any references in it), the experience you add and your style choices are sent when you tailor documents. If that bothers you, enable billing on the key (Google then doesn't use your data) or use Claude instead (`ANTHROPIC_API_KEY=` plus `AI_PROVIDER=claude`).
    * *Optional extras in the same file*: `TAVILY_API_KEY` (free, lets the contact finder search the web) and `SMTP_USER` / `SMTP_PASSWORD` (lets you send approved emails from the app). See *Recruiter contacts and emails* below.
 6. Do the **first-run checklist** below.
 7. *(Recommended)* **Start automatically at login** so the morning scrape always happens: double-click `scripts\autostart_windows.bat`. After that the app runs in the background and you just open <http://127.0.0.1:8765> in your browser.
@@ -59,7 +59,8 @@ You need about 15 minutes and an internet connection.
 1. **Profile & voice → Basic details**: name, email, phone, university, degree, graduation date, LinkedIn/GitHub, etc. Save.
    Do **not** put your address, NRIC or similar here; the agents ask you for those each time and never store them.
 2. **Profile & voice → Master resume**: upload your full resume (PDF or DOCX). Check the extracted text and fix anything the PDF reader mangled. Save.
-3. **Profile & voice → Your writing voice**: add 2–5 pieces you wrote yourself (old cover letters, personal statements, essays, LinkedIn posts). Press **Analyse my voice**. You can edit the resulting style guide.
+   Then add jobs, projects and anything else that isn't in it under **More experience**. Tailoring can swap those in when they fit a job better.
+3. **Profile & voice → Customise cover letter style**: pick the paragraph you prefer in 8 pairs. Cover letters, outreach emails and form answers follow your picks. You can change them any time.
 4. **Settings**: review keywords, the timeframe and the morning scrape time. *Locations to keep* is set to Singapore. The company list already has about 120 employers that hire in Singapore; add or remove any. Save. Then look at **Suggested companies** further down and add the ones you like.
 5. **Postings → Scrape now**. The first scrape takes a while (it checks every portal and about 120 company career sites, with pauses so no site is overloaded). After that it runs every morning by itself.
 6. **Try an agent safely first**: on the **Agent Applications** page paste `http://127.0.0.1:8765/demo/posting.html` and press **Send agent**. It's a fake application form. Watch the browser window, answer its questions in the app, and see how the review step works. For harder practice forms, see *Practice sites for the agents* below.
@@ -98,7 +99,7 @@ Good to know:
 * Filled automatically: details from your profile (name, email, phone, school, links, …), your resume / cover letter files, and simple questions the AI can answer truthfully from your profile.
 * **Always asked in the app, never stored, never sent to the AI**: address and postal code, NRIC / FIN / passport / other ID numbers, date of birth, gender / race / religion / disability / veteran status, bank details and salary history, expected salary. You can change these categories in **Settings → Agents** (for example, also ask about visa/citizenship questions).
 * **Always left for you in the browser window**: passwords and account creation, CAPTCHAs, “I agree to the privacy policy” style checkboxes.
-* Open-ended questions (“Why do you want to join us?”) are drafted by the AI in your voice and marked “review it” in the activity log.
+* Open-ended questions (“Why do you want to join us?”) are drafted by the AI in the style you picked and marked “review it” in the activity log.
 * With **auto-submit off** (the default) the agent never presses the final Submit without you. Screenshots are not taken while sensitive answers are on screen.
 * Workday and similar sites need an account per company. The agent pauses so you can sign in or create one in its browser window; the login is remembered for next time.
 * When a page has a box only you may tick (for example a privacy consent), the agent asks you to tick it before it moves to the next page. When your profile answer fits none of a list's choices, it asks you instead of guessing.
@@ -108,7 +109,10 @@ Good to know:
 The **Job Tracker** lists every job you're going for, from *To apply* to an offer. A job appears there when you press **Add to Job Tracker** or **Apply with agent** on a posting, set a status on it, or press **+ Add job** (for jobs you found elsewhere). Click one to open it:
 
 * **Overview**: details, next step and date, notes, and the history including replies from the company.
-* **Resume & cover letter**: press **Tailor my resume** to rewrite your master resume for this job, or **Write cover letter**. Edit the result and download it as DOCX or PDF. They stay with this job. If an agent applies, it uploads the newest versions, or your master resume if there's no tailored one.
+* **Resume & cover letter**: press **Tailor my resume** or **Write cover letter**. Edit the result and download it as DOCX or PDF. They stay with this job.
+  * Tailoring swaps in a job or project from **More experience** only if it clearly fits better, and the notes say what was swapped and why. Your master resume never changes.
+  * Your contact details, education, skills, references and other sections stay as they are. The app checks this, looks for numbers that aren't in your resume, and checks that the PDF fits one page. Anything it can't fix is listed above the resume under *Please check these*.
+  * Cover letters use this job's tailored resume if there is one. The AI writes a draft, checks every claim in it against your resume and experience, and fixes what isn't supported. Read it before you send it: the check can miss something. If an agent applies, it uploads the newest versions, or your master resume if there's no tailored one.
 * **Outreach emails**: find recruiters, draft emails about this job, and see which were sent.
 * **Job description**: what the tailoring is based on. The app can't read LinkedIn, Indeed or JobStreet pages, so for those press **Paste or edit** and paste the full text. A description you pasted is never overwritten by the daily scrape.
 
@@ -146,7 +150,7 @@ How it works:
 
 Each contact shows a confidence level and a link to where it was found. Gemini then ranks the results if your key is set. The contact finder never logs in to or reads LinkedIn (LinkedIn forbids it); instead, **Search it yourself** gives one-click LinkedIn and Google searches for your own browser, and you can **add a contact by hand**.
 
-**Emails page.** Pick a posting and a contact (or “Hiring team”), add anything you want mentioned (e.g. “met their engineer at the NUS career fair”) and press **Write draft**. Gemini writes a short, polite email in your voice that only uses facts from your profile and the posting. Then:
+**Emails page.** Pick a posting and a contact (or “Hiring team”), add anything you want mentioned (e.g. “met their engineer at the NUS career fair”) and press **Write draft**. Gemini writes a short, polite email in the style you picked that only uses facts from your profile and the posting. Then:
 * edit the subject and message as much as you like and press **Save**;
 * **Open in Gmail** opens the draft in Gmail's compose window, ready for you to send there (no setup needed), or **Open in mail app** uses your default mail program;
 * **Send…** (only if you set up SMTP below) shows a final confirmation with the recipient, subject and attachment; the email goes out only when you press **Yes, send it**. Tick *Attach my resume* to include your tailored (or master) resume PDF;
@@ -212,7 +216,7 @@ About posting times: MyCareersFuture, Greenhouse, Lever, Ashby and SmartRecruite
 * **Port 8765 is busy**: set the environment variable `IHUB_PORT=8780` before starting.
 * **The agent filled something wrong**: fix it in the browser window before you press *Submit for me*. Better profile details (and the “Other answers” box) make it smarter next time.
 * **Start over**: stop the app and delete the `data` folder (this deletes all postings, documents and saved browser logins).
-* **Run the self-tests**: `.venv\Scripts\python tests\test_core.py`, `.venv\Scripts\python tests\test_tracker.py` and `.venv\Scripts\python tests\test_boards.py`.
+* **Run the self-tests**: `.venv\Scripts\python tests\test_core.py`, `.venv\Scripts\python tests\test_tracker.py`, `.venv\Scripts\python tests\test_boards.py`, `.venv\Scripts\python tests\test_companies.py` and `.venv\Scripts\python tests\test_resume.py`.
 
 ## Project layout
 
@@ -224,7 +228,9 @@ app/
   gmail.py           read-only Gmail: replies and job-alert emails
   notify.py          Windows notifications
   matching.py        keyword matching, term detection, expired / timeframe logic
-  documents.py       resume tailoring, cover letters, voice profile, DOCX/PDF export
+  documents.py       resume tailoring, cover letters, DOCX/PDF export
+  resume_check.py    checks a tailored resume against the master resume
+  letter_style.py    the cover letter style survey
   llm.py             AI wrapper (Gemini by default, Claude optional)
   contacts.py        recruiter / HR contact finder
   outreach.py        email drafts, Gmail links and SMTP sending
