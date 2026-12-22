@@ -45,7 +45,6 @@
   </div>
   <select id="f-app">
     <option value="">All my statuses</option>
-    {% for s in statuses %}<option value="{{ s }}">{{ s|capitalize }}</option>{% endfor %}
   </select>
   <select id="f-src">
     <option value="">All sources</option>
@@ -63,7 +62,7 @@
 
 <dialog id="add-dlg">
   <h2>Add a posting by hand</h2>
-  <p class="muted small" style="margin-top:-4px">For roles you find elsewhere (LinkedIn, NUS TalentConnect, a friend). You can then tailor documents and send an agent.</p>
+  <p class="muted small" style="margin-top:-4px">For roles you find elsewhere (LinkedIn, NUS TalentConnect, a friend). It goes straight into your Job Tracker.</p>
   <div class="grid2">
     <label class="f">Company<input type="text" id="a-company"></label>
     <label class="f">Role title<input type="text" id="a-title"></label>
@@ -83,6 +82,7 @@
 <script>
 const STATUS = { active: ['ok', 'Open'], out_of_timeframe: ['warn', 'Out of timeframe'], expired: ['bad', 'Expired'] };
 const APP_STATUSES = {{ statuses|tojson }};
+document.getElementById('f-app').insertAdjacentHTML('beforeend', statusOptions(APP_STATUSES));
 document.getElementById('f-src').insertAdjacentHTML('beforeend', Object.entries(SOURCES).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''));
 const ICON = {
   cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>',
@@ -117,7 +117,6 @@ function quick(st) {
 
 function card(j) {
   const [cls, lbl] = STATUS[j.status];
-  const opts = APP_STATUSES.map(s => `<option ${s === j.app_status ? 'selected' : ''}>${s}</option>`).join('');
   const period = j.period_start
     ? `<span class="mi">${ICON.cal}<b>${fmtPeriod(j.period_start, j.period_end)}</b>${j.period_estimated ? `<span class="pill est" title="The posting only says “${esc(j.period_basis)}”. Converted to typical dates.">estimated</span>` : ''}</span>`
     : `<span class="mi muted">${ICON.cal}Dates not stated</span>`;
@@ -139,9 +138,13 @@ function card(j) {
     <div class="side-actions">
       <span class="pill ${cls}">${lbl}</span>
       <div class="row" style="gap:6px">
-        <select onchange="setAppStatus(${j.id}, this.value)" title="My application status">${opts}</select>
+        <select onchange="setAppStatus(${j.id}, this.value)" title="My status for this job" aria-label="My status">${statusOptions(APP_STATUSES, j.app_status)}</select>
         <a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">Open ↗</a>
-        <button class="sm primary" onclick="applyAgent(${j.id}, this)">Apply</button>
+      </div>
+      <div class="row" style="gap:6px;justify-content:flex-end">
+        <button class="sm" onclick="applyWithAgent(${j.id}, this)" ${j.agent_ok ? 'title="Starts an agent and adds the job to Job Tracker"' : `disabled title="${esc(NO_AGENT)}"`}>Apply with agent</button>
+        ${j.application_id ? `<a class="btn sm" href="/tracker/${j.application_id}" style="color:var(--ok)">✓ In Job Tracker</a>`
+          : `<button class="sm primary" onclick="addToTracker(${j.id}, this)">Add to Job Tracker</button>`}
       </div>
       <span class="muted small" title="When this app first found it">found ${ago(j.first_seen)}</span>
     </div>
@@ -167,13 +170,10 @@ async function load() {
 }
 
 async function setAppStatus(id, v) {
-  try { await api(`/api/jobs/${id}`, { method: 'POST', body: { app_status: v } }); toast('Saved'); } catch (e) { toast(e.message, true); }
+  try { await api(`/api/jobs/${id}`, { method: 'POST', body: { app_status: v } }); toast('Saved'); load(); } catch (e) { toast(e.message, true); }
 }
-async function applyAgent(id, btn) {
-  await busy(btn, async () => {
-    const r = await api(`/api/jobs/${id}/apply`, { method: 'POST' });
-    toast('Agent started'); setTimeout(() => location.href = '/agents#' + r.run_id, 500);
-  });
+async function addToTracker(id, btn) {
+  await busy(btn, async () => { await trackJob(id); toast('Added to Job Tracker'); await load(); });
 }
 async function scrapeNow(btn) {
   await busy(btn, async () => { const r = await api('/api/scrape', { method: 'POST' }); if (!r.started) toast('A scrape is already running'); watchScrape(); });
@@ -200,8 +200,7 @@ const BOARD_STATUS = { ok: ['ok', 'OK'], blocked: ['bad', 'Blocked'], failed: ['
                        running: ['warn', 'Running'], never: ['', 'Not run yet'] };
 async function loadBoards() {
   const r = await api('/api/job_boards');
-  const shown = r.boards.filter(b => b.enabled || b.status !== 'never');
-  const waiting = src => r.boards.filter(x => x.source === src).every(x => x.next_allowed);  // LinkedIn + Indeed share one button
+  const shown = r.boards.filter(b => b.enabled);
   document.getElementById('boards-panel').style.display = shown.length ? '' : 'none';
   document.getElementById('boards').innerHTML = shown.map(b => {
     const [cls, lbl] = BOARD_STATUS[b.status] || ['', b.status];
@@ -210,8 +209,8 @@ async function loadBoards() {
       : `<span class="pill">${esc(term)}: ${c} found</span>`).join('');
     const when = b.last_run ? `Last run ${fmtTime(b.last_run)} SGT · ${ago(b.last_run)}` : 'Never run';
     const next = !b.enabled ? 'Off in Settings' : b.next_allowed ? `Can run again ${fmtTime(b.next_allowed)} SGT` : 'Can run now';
-    const btn = b.board === 'indeed_search' ? '' : `<button class="sm" ${!b.enabled || waiting(b.source) || r.running ? 'disabled' : ''}
-        onclick="runBoard('${b.source}', this)">Run now${b.source === 'jobspy' ? ' (LinkedIn + Indeed)' : ''}</button>`;
+    const btn = `<button class="sm" ${!b.enabled || b.next_allowed || r.running ? 'disabled' : ''}
+        onclick="runBoard('${b.source}', this)">Run now</button>`;
     return `<div class="board"><div class="row" style="gap:8px;align-items:center"><b>${esc(b.label)}</b><span class="pill ${cls}">${lbl}</span>
         <span class="muted small grow">${when} · ${next}</span>${btn}</div>
       ${b.message && b.status !== 'ok' ? `<div class="small muted">${esc(b.message)}</div>` : ''}

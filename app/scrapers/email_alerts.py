@@ -1,7 +1,7 @@
 """Postings from the job-alert emails that LinkedIn, Indeed, JobStreet and others send you.
 
 Those sites forbid automated visits, so the app never opens them: it only reads the emails already in your
-inbox (Gmail must be connected on the Applications page). Create the alerts on each site once, with the
+inbox (Gmail must be connected on the Job Tracker page). Create the alerts on each site once, with the
 keywords and "Singapore" as the location.
 """
 from __future__ import annotations
@@ -27,6 +27,10 @@ LINKS = {
 _NOISE = re.compile(r"^(view( all)?( jobs?| details)?|see( all)? jobs?.*|apply( now)?|easily apply|easy apply|save( job)?|new|promoted|"
                     r"actively (recruiting|hiring).*|be an early applicant|\d+ (alumni|connections?|applicants?).*|"
                     r"(just posted|today|\d+ (hours?|days?) ago)|responsive employer|s?\$.*|sgd.*|[\W\d]*)$", re.I)
+
+
+def sender_site(address: str) -> str | None:
+    return next((s for s in LINKS if f"{s}.com" in (address or "").lower()), None)
 
 
 def _job_link(href: str) -> tuple[str, str] | None:
@@ -111,12 +115,22 @@ def _posting(key: tuple[str, str], title: str, rest: list[str]) -> Posting | Non
 
 def scrape(ctx: dict, log) -> list[Posting]:
     from .. import gmail
+    from .jobboards import save_status  # shown in Settings, so an alert the app can't read is noticed
     days = int(ctx["settings"].get("posted_within_days") or 30)
     out: dict[str, Posting] = {}
     ids = gmail.search_ids(f"{SENDERS} newer_than:{min(days, 30)}d", limit=150)
+    counts = {s: {"emails": 0, "with_jobs": 0, "jobs": 0} for s in LINKS}
     for mid in ids:
         m = gmail.read_message(mid)
-        for p in parse_alert(m["html"], m["text"] or html_to_text(m["html"])):
-            out.setdefault(p.uid, p)
+        found = parse_alert(m["html"], m["text"] or html_to_text(m["html"]))
+        site = sender_site(m["from_email"])
+        if site:
+            counts[site]["emails"] += 1
+            counts[site]["with_jobs"] += bool(found)
+        for p in found:
+            if p.uid not in out:
+                out[p.uid] = p
+                counts[p.source]["jobs"] += 1
+    save_status("email_alerts", "ok", f"{len(ids)} emails, {len(out)} postings in them", counts, started=True)
     log(f"email alerts: {len(ids)} emails, {len(out)} postings in them")
     return list(out.values())

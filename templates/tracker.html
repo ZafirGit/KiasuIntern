@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Applications · KiasuIntern{% endblock %}
+{% block title %}Job Tracker · KiasuIntern{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div class="grow"><h1>My applications</h1>
-    <div class="sub">Everything you have applied for, and what the companies said back</div></div>
-  <button class="primary" onclick="openAdd()">+ Add application</button>
+  <div class="grow"><h1>Job Tracker</h1>
+    <div class="sub">Every job you're going for: its resume, outreach emails, status and replies</div></div>
+  <button class="primary" onclick="openAdd()">+ Add job</button>
 </div>
 
 <div class="stats app-stats" id="stats"></div>
@@ -21,36 +21,37 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <input type="search" id="q" placeholder="Search company or role" oninput="render()">
   </div>
-  <select id="f-sort" onchange="render()" aria-label="Sort"><option value="applied">Newest applied</option><option value="waiting">Waiting longest</option>
-    <option value="reply">Latest reply</option><option value="next">Next step soonest</option><option value="company">Company A–Z</option></select>
+  <select id="f-sort" onchange="render()" aria-label="Sort"><option value="applied">Newest first</option><option value="waiting">Waiting longest</option>
+    <option value="reply">Latest reply</option><option value="next">Next step soonest</option><option value="deadline">Deadline soonest</option><option value="company">Company A–Z</option></select>
 </div>
 <div id="count" class="muted small" style="margin:0 0 8px 4px"></div>
 <div class="cards" id="cards"><div class="panel empty">Loading…</div></div>
 
 <dialog id="add-dlg">
-  <h2>Add an application</h2>
-  <p class="muted small" style="margin-top:-4px">For roles you applied to outside this app.</p>
+  <h2>Add a job</h2>
+  <p class="muted small" style="margin-top:-4px">For jobs you found outside this app. Tailor a resume and draft emails for it once it's added.</p>
   <div class="grid2">
     <label class="f">Company<input type="text" id="a-company"></label>
     <label class="f">Role<input type="text" id="a-role"></label>
     <label class="f">Applied on<input type="date" id="a-applied_at"></label>
-    <label class="f">Status<select id="a-status">{% for s in statuses %}<option value="{{ s }}">{{ s|capitalize }}</option>{% endfor %}</select></label>
+    <label class="f">Status<select id="a-status"></select></label>
   </div>
   <label class="f" style="margin-top:12px">Link (optional)<input type="url" id="a-url" placeholder="https://"></label>
   <label class="f" style="margin-top:12px">Notes (optional)<textarea id="a-notes"></textarea></label>
   <div class="row" style="margin-top:14px;justify-content:flex-end">
     <button onclick="document.getElementById('add-dlg').close()">Cancel</button>
-    <button class="primary" onclick="addApplication(this)">Add application</button>
+    <button class="primary" onclick="addApplication(this)">Add job</button>
   </div>
 </dialog>
 
 <script>
 const STATUSES = {{ statuses|tojson }};
-const ST = { applied: ['kw', 'Applied'], assessment: ['warn', 'Assessment'], interview: ['warn', 'Interview'], offer: ['ok', 'Offer'],
-             rejected: ['bad', 'Rejected'], withdrawn: ['est', 'Withdrawn'] };
+document.getElementById('a-status').innerHTML = statusOptions(STATUSES);
+const old = parseInt(location.hash.slice(1));  // earlier links and notifications: /applications#12
+if (old) location.replace('/tracker/' + old);
 const MAIL = { received: 'Application received', assessment: 'Looks like an assessment', interview: 'Looks like an interview invite',
                offer: 'Looks like an offer', rejected: 'Looks like a rejection', reply: 'Reply' };
-let apps = [], inbox = [], gm = {}, filter = '', open_ = parseInt(location.hash.slice(1)) || null, lastSig = '', fromMessage = null;
+let apps = [], inbox = [], gm = {}, filter = '', lastSig = '', fromMessage = null;
 const sgToday = () => new Date().toLocaleDateString('en-CA', SG);
 const daysSince = d => Math.round((toDate(sgToday()) - toDate(d)) / 86400000);
 
@@ -58,16 +59,14 @@ async function load(force) {
   const d = await api('/api/applications');
   const sig = JSON.stringify(d);
   if (!force && sig === lastSig) return;
-  // Don't redraw while you are typing in an open application.
-  if (!force && document.activeElement && document.activeElement.closest('.app-detail')) return;
   lastSig = sig;
   apps = d.applications; inbox = d.inbox; gm = d.gmail;
-  renderStats(); renderGmail(); renderInbox(); await render();
+  renderStats(); renderGmail(); renderInbox(); render();
 }
 
 function renderStats() {
   const n = f => apps.filter(f).length;
-  const tiles = [['', 'All applications', apps.length, 's-all'], ['applied', 'Waiting to hear back', n(a => a.status === 'applied'), 's-wait'],
+  const tiles = [['', 'All jobs', apps.length, 's-all'], ['todo', 'To apply', n(a => TO_APPLY.includes(a.status)), 's-todo'], ['applied', 'Waiting to hear back', n(a => a.status === 'applied'), 's-wait'],
     ['progress', 'In progress', n(a => ['assessment', 'interview'].includes(a.status)), 's-oot'],
     ['offer', 'Offers', n(a => a.status === 'offer'), 's-active'], ['closed', 'Rejected or withdrawn', n(a => ['rejected', 'withdrawn'].includes(a.status)), 's-exp']];
   document.getElementById('stats').innerHTML = tiles.map(([k, l, v, c]) =>
@@ -100,6 +99,11 @@ function renderGmail() {
   }
 }
 
+// The status an email points to. "We received your application" only matters while the job is still marked to apply.
+function suggested(m) {
+  const s = m.category === 'received' ? (TO_APPLY.includes(m.status) ? 'applied' : '') : APP_STATUS[m.category] ? m.category : '';
+  return m.application_id && s !== m.status ? s : '';
+}
 function renderInbox() {
   document.getElementById('inbox-panel').style.display = inbox.length ? '' : 'none';
   document.getElementById('inbox').innerHTML = inbox.map(m => `<div class="req">
@@ -108,8 +112,8 @@ function renderInbox() {
       <div style="margin-top:6px;font-weight:600">${esc(m.subject)}</div>
       <div class="muted small">${esc(m.snippet)}</div>
       <div class="row" style="margin-top:10px;gap:6px">
-        ${m.application_id && ST[m.category] && m.category !== m.status ? `<button class="sm primary" onclick="accept(${m.id}, this)">Set status to ${ST[m.category][1]}</button>` : ''}
-        ${m.application_id ? '' : `<button class="sm primary" onclick="openAdd(${m.id})">Add to my applications</button>`}
+        ${suggested(m) ? `<button class="sm primary" onclick="accept(${m.id}, this)">Set status to ${APP_STATUS[suggested(m)][1]}</button>` : ''}
+        ${m.application_id ? '' : `<button class="sm primary" onclick="openAdd(${m.id})">Add to Job Tracker</button>`}
         <a class="btn sm" href="${esc(m.gmail_url)}" target="_blank" rel="noopener">Open in Gmail ↗</a>
         <button class="sm" onclick="seen(${m.id}, this)">Dismiss</button>
       </div></div>`).join('');
@@ -117,10 +121,11 @@ function renderInbox() {
 
 function visible() {
   const q = document.getElementById('q').value.trim().toLowerCase();
-  const inFilter = { '': () => true, applied: a => a.status === 'applied', progress: a => ['assessment', 'interview'].includes(a.status),
+  const inFilter = { '': () => true, todo: a => TO_APPLY.includes(a.status), applied: a => a.status === 'applied', progress: a => ['assessment', 'interview'].includes(a.status),
                      offer: a => a.status === 'offer', closed: a => ['rejected', 'withdrawn'].includes(a.status) }[filter];
   const list = apps.filter(a => inFilter(a) && (!q || `${a.company} ${a.role || ''}`.toLowerCase().includes(q)));
   const by = { applied: null, waiting: a => (a.status === 'applied' ? '0' : '1') + (a.applied_at || '9999'), next: a => a.next_step_date || '9999',
+               deadline: a => (TO_APPLY.includes(a.status) && a.deadline) || '9999',
                company: a => a.company.toLowerCase(), reply: null }[document.getElementById('f-sort').value];
   if (by) list.sort((x, y) => by(x) < by(y) ? -1 : by(x) > by(y) ? 1 : 0);
   else if (document.getElementById('f-sort').value === 'reply') list.sort((x, y) => (y.last_reply_at || '').localeCompare(x.last_reply_at || ''));
@@ -128,65 +133,47 @@ function visible() {
 }
 
 function waitText(a) {
+  if (TO_APPLY.includes(a.status)) return `Added ${fmtDate(a.created_at)}`;
   if (!a.applied_at) return 'Applied date not set';
   const n = daysSince(a.applied_at);
   return `Applied ${fmtDate(a.applied_at)}` + (a.status === 'applied' && !a.last_reply_at && n > 0 ? ` · waiting ${n} day${n === 1 ? '' : 's'}` : '');
 }
 
-async function render() {
+function chips(a) {
+  const chip = (n, one, many, tab) => n ? `<a class="pill" href="/tracker/${a.id}#${tab}">${n === 1 ? one : many || one}</a>` : '';
+  return chip(a.resumes, 'Resume tailored', '', 'resume') + chip(a.cover_letters, 'Cover letter', '', 'resume')
+    + chip(a.emails_sent, '1 email sent', `${a.emails_sent} emails sent`, 'outreach') + chip(a.email_drafts, '1 email draft', `${a.email_drafts} email drafts`, 'outreach')
+    + (a.unseen ? '<span class="pill ok">New reply</span>' : '');
+}
+function render() {
   const list = visible();
-  document.getElementById('count').textContent = apps.length ? `${list.length} application${list.length === 1 ? '' : 's'}` : '';
-  const detail = open_ && list.some(a => a.id === open_) ? await api('/api/applications/' + open_) : null;
+  document.getElementById('count').textContent = apps.length ? `${list.length} job${list.length === 1 ? '' : 's'}` : '';
   document.getElementById('cards').innerHTML = list.length ? list.map(a => {
-    const overdue = a.next_step_date && a.next_step_date < sgToday();
-    return `<div class="card app" id="app-${a.id}">
-      <div class="grow" style="min-width:0">
+    const overdue = a.next_step_date && a.next_step_date < sgToday(), [cls, label] = APP_STATUS[a.status];
+    return `<div class="card app ${a.via_agent || agentLive(a) ? 'by-agent' : ''}">
+      <div style="min-width:0">
         <div class="company">${esc(a.company)}</div>
-        <button class="title as-link" aria-expanded="${open_ === a.id}" onclick="toggle(${a.id})">${esc(a.role || 'Role not set')}</button>
+        <a class="title" href="/tracker/${a.id}">${esc(a.role || 'Role not set')}</a>
         <div class="meta"><span class="mi">${waitText(a)}</span>
+          ${a.deadline && TO_APPLY.includes(a.status) ? `<span class="mi" style="${a.deadline < sgToday() ? 'color:var(--bad)' : ''}"><b>Apply by ${fmtDate(a.deadline)}</b></span>` : ''}
           ${a.last_reply_at ? `<span class="mi">Last email ${fmtDate(a.last_reply_at)}</span>` : ''}
           ${a.next_step || a.next_step_date ? `<span class="mi" style="${overdue ? 'color:var(--bad)' : ''}"><b>Next: ${esc(a.next_step || 'follow up')}</b>${a.next_step_date ? ` ${fmtDate(a.next_step_date)}` : ''}</span>` : ''}</div>
+        <div style="margin-top:6px">${agentBadge(a)}${chips(a)}</div>
       </div>
-      <div class="side-actions"><span class="pill ${ST[a.status][0]}">${ST[a.status][1]}</span>
-        <select aria-label="Status" onchange="setStatus(${a.id}, this.value)">${STATUSES.map(s => `<option value="${s}" ${s === a.status ? 'selected' : ''}>${ST[s][1]}</option>`).join('')}</select></div>
-      ${detail && detail.id === a.id ? detailHtml(detail) : ''}</div>`;
-  }).join('') : `<div class="panel empty">${apps.length ? 'No applications match.' : 'Nothing here yet. Mark a posting as <b>applied</b>, let an agent submit one, or press <b>Add application</b>.'}</div>`;
+      <div class="side-actions"><span class="pill ${cls}">${label}</span>
+        <select aria-label="Status" onchange="setStatus(${a.id}, this.value)">${statusOptions(STATUSES, a.status)}</select>
+        <a class="btn sm" href="/tracker/${a.id}">Open</a></div></div>`;
+  }).join('') : `<div class="panel empty">${apps.length ? 'No jobs match.' : 'Nothing here yet. Press <b>Add to Job Tracker</b> on a posting, or <b>Add job</b> for one you found elsewhere.'}</div>`;
 }
-
-function detailHtml(a) {
-  const log = [...a.events.map(e => ({ ts: e.ts, html: esc(e.message) })), ...a.messages.map(m => ({ ts: m.received_at,
-    html: `✉️ <a href="${esc(m.gmail_url)}" target="_blank" rel="noopener">${esc(m.subject || '(no subject)')}</a> <span class="pill est">${MAIL[m.category]}</span>
-      <div class="muted small">${esc(m.from_name || m.from_email)}: ${esc(m.snippet)}</div>` }))].sort((x, y) => y.ts.localeCompare(x.ts));
-  const f = (k, l, t = 'text') => `<label class="f">${l}<input type="${t}" data-f="${k}" value="${esc(a[k] || '')}"></label>`;
-  return `<div class="app-detail">
-    <div class="grid2"><div>
-      <div class="grid2" style="gap:10px">${f('company', 'Company')}${f('role', 'Role')}${f('applied_at', 'Applied on', 'date')}${f('url', 'Link', 'url')}${f('next_step', 'Next step')}${f('next_step_date', 'Next step date', 'date')}</div>
-      <label class="f" style="margin-top:10px">Notes<textarea data-f="notes" placeholder="Interviewer names, what to prepare…">${esc(a.notes || '')}</textarea></label>
-      <div class="row" style="margin-top:10px"><button class="sm primary" onclick="saveDetail(${a.id}, this)">Save changes</button>
-        ${a.job_id ? `<a class="btn sm" href="/job/${a.job_id}">Open posting</a>` : ''}${/^https?:/i.test(a.url || '') ? `<a class="btn sm" href="${esc(a.url)}" target="_blank" rel="noopener">Company page ↗</a>` : ''}
-        <span class="grow"></span><button class="sm danger" onclick="removeApp(${a.id})">Remove</button></div>
-    </div><div><h3 style="margin-top:0">History</h3>
-      ${log.map(e => `<div class="event"><div class="ts" style="min-width:130px">${fmtTime(e.ts)}</div><div style="min-width:0">${e.html}</div></div>`).join('') || '<div class="muted small">Nothing yet.</div>'}
-    </div></div></div>`;
-}
-
-function toggle(id) { open_ = open_ === id ? null : id; history.replaceState(null, '', open_ ? '#' + id : location.pathname); render(); }
-async function put(id, body) { await api('/api/applications/' + id, { method: 'PUT', body }); await load(true); }
-async function setStatus(id, status) { try { await put(id, { status }); toast('Saved'); } catch (e) { toast(e.message, true); } }
-async function saveDetail(id, btn) {
-  const body = {}; document.querySelectorAll(`#app-${id} [data-f]`).forEach(el => body[el.dataset.f] = el.value);
-  await busy(btn, async () => { await put(id, body); toast('Saved'); });
-}
-async function removeApp(id) {
-  if (!confirm('Remove this application and its history from the tracker?')) return;
-  await api('/api/applications/' + id, { method: 'DELETE' }); open_ = null; load(true);
+async function setStatus(id, status) {
+  try { await api('/api/applications/' + id, { method: 'PUT', body: { status } }); await load(true); toast('Saved'); } catch (e) { toast(e.message, true); }
 }
 
 function openAdd(mid) {
   const m = inbox.find(x => x.id === mid);
   fromMessage = m ? m.id : null;
   ['company', 'role', 'url', 'notes'].forEach(k => document.getElementById('a-' + k).value = '');
-  document.getElementById('a-status').value = 'applied';
+  document.getElementById('a-status').value = m ? 'applied' : 'saved';
   document.getElementById('a-company').value = m ? (m.from_name || '').replace(/\b(careers?|recruit\w*|talent( acquisition)?|hiring|hr|team|no-?reply)\b/gi, '').replace(/\s+/g, ' ').trim() : '';
   document.getElementById('a-applied_at').value = m ? toDate(m.received_at).toLocaleDateString('en-CA', SG) : sgToday();
   document.getElementById('add-dlg').showModal();
@@ -195,14 +182,14 @@ async function addApplication(btn) {
   await busy(btn, async () => {
     const body = { message_id: fromMessage };
     ['company', 'role', 'url', 'notes', 'status', 'applied_at'].forEach(k => body[k] = document.getElementById('a-' + k).value);
-    await api('/api/applications', { method: 'POST', body });
-    document.getElementById('add-dlg').close(); toast('Application added'); load(true);
+    const r = await api('/api/applications', { method: 'POST', body });
+    document.getElementById('add-dlg').close(); toast('Job added'); location.href = '/tracker/' + r.id;
   });
 }
 async function accept(mid, btn) {
   const m = inbox.find(x => x.id === mid);
   await busy(btn, async () => {
-    await api('/api/applications/' + m.application_id, { method: 'PUT', body: { status: m.category } });
+    await api('/api/applications/' + m.application_id, { method: 'PUT', body: { status: suggested(m) } });
     await api(`/api/mail/${mid}/seen`, { method: 'POST' }); toast('Status updated'); await load(true); refreshNavBadge();
   });
 }
@@ -220,8 +207,7 @@ const params = new URLSearchParams(location.search);
 if (params.get('gmail_error')) toast(params.get('gmail_error'), true);
 if (params.get('gmail')) toast('Gmail connected. Looking for replies from the last 30 days…');
 if (location.search) history.replaceState(null, '', location.pathname + location.hash);
-window.addEventListener('hashchange', () => { open_ = parseInt(location.hash.slice(1)) || null; render(); });
-load(true).then(() => { const el = open_ && document.getElementById('app-' + open_); if (el) el.scrollIntoView({ block: 'center' }); });
+load(true);
 setInterval(() => load().catch(() => {}), 10000);
 </script>
 {% endblock %}

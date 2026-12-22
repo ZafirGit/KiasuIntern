@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}KiasuIntern{% endblock %}</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/app.js"></script>
+  <link rel="stylesheet" href="/static/app.css?v={{ assets }}">
+  <script src="/static/app.js?v={{ assets }}"></script>
 </head>
 <body>
 <aside class="side">
@@ -13,11 +13,11 @@
   <nav>
     <a href="/" class="{{ 'active' if active=='jobs' }}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span>Postings</span></a>
-    <a href="/applications" class="{{ 'active' if active=='applications' }}">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-4.5"/></svg><span>Applications</span>
+    <a href="/tracker" class="{{ 'active' if active=='tracker' }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-4.5"/></svg><span>Job Tracker</span>
       <span id="replies-badge" class="badge-dot" style="display:none;background:#10b981;color:#fff" title="New replies"></span></a>
     <a href="/agents" class="{{ 'active' if active=='agents' }}">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14h.01M15 14h.01"/></svg><span>Agents</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14h.01M15 14h.01"/></svg><span>Agent Applications</span>
       <span id="agents-badge" class="badge-dot" style="display:none"></span></a>
     <a href="/contacts" class="{{ 'active' if active=='contacts' }}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-3-5.5"/></svg><span>Recruiters</span></a>

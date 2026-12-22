@@ -1,0 +1,302 @@
+{% extends "base.html" %}
+{% block title %}Job Tracker · KiasuIntern{% endblock %}
+{% block content %}
+<div class="row" style="margin-bottom:12px"><a href="/tracker" class="small">← Job Tracker</a></div>
+<div id="head" class="panel"><div class="empty">Loading…</div></div>
+
+<div class="tabs" role="tablist" id="tabs">
+  <button role="tab" data-tab="overview" aria-controls="t-overview">Overview</button>
+  <button role="tab" data-tab="resume" aria-controls="t-resume">Resume &amp; cover letter <span class="n" id="n-docs"></span></button>
+  <button role="tab" data-tab="outreach" aria-controls="t-outreach">Outreach emails <span class="n" id="n-emails"></span></button>
+  <button role="tab" data-tab="description" aria-controls="t-description">Job description</button>
+</div>
+
+<!-- Jobs added by hand have no posting yet. The other tabs need one to keep their documents and emails with. -->
+<div class="panel" id="setup" style="display:none">
+  <h2>Paste the job description</h2>
+  <p class="muted small" style="margin-top:-4px">You added this job by hand. With its description, the app can tailor your resume and draft emails for it. You can leave it blank and add it later.</p>
+  <textarea id="setup-desc" style="min-height:220px"></textarea>
+  <div class="row" style="margin-top:10px"><button class="primary" onclick="setUp(this)">Save and continue</button></div>
+</div>
+
+<section id="t-overview" role="tabpanel" class="tab" style="display:none">
+  <div class="grid2">
+    <div>
+      <div class="panel"><h2>Details</h2>
+        <div class="grid2" style="gap:10px">
+          <label class="f">Company<input type="text" data-f="company"></label>
+          <label class="f">Role<input type="text" data-f="role"></label>
+          <label class="f">Applied on<input type="date" data-f="applied_at"></label>
+          <label class="f">Link<input type="url" data-f="url"></label>
+          <label class="f">Next step<input type="text" data-f="next_step" placeholder="e.g. Finish the online assessment"></label>
+          <label class="f">Next step date<input type="date" data-f="next_step_date"></label>
+        </div>
+        <label class="f" style="margin-top:10px">Notes<textarea data-f="notes" placeholder="Referral contact, interviewer names, what to prepare…"></textarea></label>
+        <div class="row" style="margin-top:10px"><button class="primary" onclick="saveDetails(this)">Save changes</button>
+          <span class="grow"></span><button class="sm danger" onclick="removeJob()">Remove from Job Tracker</button></div>
+      </div>
+    </div>
+    <div>
+      <div class="panel history"><h2>History</h2><div id="history"></div></div>
+      <div class="panel" id="runs-panel" style="display:none"><h2>Agent applications</h2><div id="runs"></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="t-resume" role="tabpanel" class="tab" style="display:none">
+  <div class="callout short-desc" style="display:none"></div>
+  <div class="split" style="grid-template-columns:minmax(300px,1fr) minmax(0,1.7fr)">
+    <div class="panel" style="align-self:start">
+      <h2>Tailor for this job</h2>
+      <p class="muted small" style="margin-top:0">The AI (Gemini) rewrites your master resume for this job without inventing anything, and writes a cover letter
+        in your own voice. If an agent applies, it uploads the newest versions.</p>
+      <button class="primary" onclick="gen('tailor', this)" style="width:100%;justify-content:center">Tailor my resume</button>
+      <label class="f" style="margin-top:14px">Anything to mention in the cover letter (optional)<input type="text" id="cover-extra"></label>
+      <button onclick="gen('cover', this)" style="width:100%;justify-content:center;margin-top:8px">Write cover letter</button>
+      <h3 style="margin-top:20px">Saved for this job</h3>
+      <div class="runlist" id="docs"></div>
+    </div>
+    <div>
+      <div class="panel empty" id="ed-empty">Your tailored resume appears here. Nothing has been written for this job yet.</div>
+      <div class="panel" id="editor-panel" style="display:none">
+        <div class="row"><h2 class="grow" style="margin:0" id="ed-title"></h2>
+          <a class="btn sm" id="ed-docx">DOCX</a><a class="btn sm" id="ed-pdf">PDF</a></div>
+        <div id="ed-notes" class="callout info small" style="display:none;margin-top:10px;white-space:pre-wrap"></div>
+        <textarea id="ed-content" class="doc-editor code" style="margin-top:10px" aria-label="Document text"></textarea>
+        <div class="row" style="margin-top:8px"><button class="primary sm" onclick="saveDoc(this)">Save edits</button>
+          <button class="sm danger" onclick="delDoc()">Delete</button><span class="muted small">Markdown: # name, ## section, - bullet, **bold**</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="t-outreach" role="tabpanel" class="tab" style="display:none">
+  <div class="panel">
+    <h2>New outreach email</h2>
+    <div class="row">
+      <label class="f" style="min-width:260px">To<select id="contact"><option value="">Hiring team (no contact)</option></select></label>
+      <label class="f grow">Anything to mention (optional)<input type="text" id="instr" placeholder="e.g. I met their engineer at the NUS career fair"></label>
+      <button class="primary" style="align-self:flex-end" onclick="Emails.newDraft(this, app.job_id)">Write draft</button>
+    </div>
+    <div class="muted small" style="margin-top:10px">The AI drafts, you check and edit. Nothing is sent until you press Send and confirm. <span id="send-mode"></span></div>
+  </div>
+  <div class="split">
+    <div class="runlist" id="email-list"></div>
+    <div id="email-editor"><div class="panel empty">Write a draft to see it here.</div></div>
+  </div>
+  <div class="panel">
+    <div class="row"><h2 class="grow" style="margin:0">Who to contact</h2><span class="muted small" id="contacts-n"></span>
+      <button class="sm" onclick="Contacts.find(this)">Find contacts</button></div>
+    <div id="search-status" class="small" style="margin-top:8px"></div>
+    <div id="find-log" class="callout info small" style="display:none;margin-top:12px"></div>
+    <div id="contacts-list" style="margin-top:12px"></div>
+    <details><summary class="small" style="cursor:pointer;font-weight:600">Add a contact by hand</summary>
+      <div style="margin-top:10px">{% include "_contact_form.html" %}</div></details>
+    <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:600">Search LinkedIn and Google yourself</summary>
+      <p class="muted small">The app never opens LinkedIn for you. These links open the right searches in your own browser.</p>
+      <div id="contacts-links"></div></details>
+  </div>
+</section>
+
+<section id="t-description" role="tabpanel" class="tab" style="display:none">
+  <div class="callout short-desc" style="display:none"></div>
+  <div class="panel">
+    <div class="row"><h2 class="grow" style="margin:0">Job description</h2>
+      <button class="sm" id="fetch-btn" onclick="fetchDesc(this)">Fetch / refresh</button><button class="sm" onclick="editDesc()">Paste or edit</button></div>
+    <div id="desc" class="desc" style="margin-top:10px"></div>
+    <div id="desc-edit" style="display:none;margin-top:10px">
+      <textarea id="desc-text" style="min-height:360px" placeholder="Paste the full job description here" aria-label="Job description"></textarea>
+      <div class="row" style="margin-top:8px"><button class="primary sm" onclick="saveDesc(this)">Save description</button><button class="sm" onclick="editDesc()">Cancel</button></div>
+    </div>
+  </div>
+</section>
+{% include "_send_dialog.html" %}
+
+<script src="/static/outreach.js?v={{ assets }}"></script>
+<script>
+const APP_ID = {{ app_id }}, STATUSES = {{ statuses|tojson }}, TABS = ['overview', 'resume', 'outreach', 'description'];
+const MAIL = { received: 'Application received', assessment: 'Looks like an assessment', interview: 'Looks like an interview invite',
+               offer: 'Looks like an offer', rejected: 'Looks like a rejection', reply: 'Reply' };
+const $ = id => document.getElementById(id);
+let app, job = null, currentDoc = null, tab = 'overview', lastSig = '', outreachReady = false;
+
+async function load() {
+  app = await api('/api/applications/' + APP_ID);
+  job = app.job_id ? await api('/api/jobs/' + app.job_id) : null;
+  lastSig = JSON.stringify([app, job && job.runs]);
+  renderHead(); renderDetails(); renderHistory();
+  if (job) { renderDocs(); renderDesc(); }
+}
+// Agents and Gmail change things in the background. Forms you may be typing in are left alone.
+async function poll() {
+  const a = await api('/api/applications/' + APP_ID), j = a.job_id ? await api('/api/jobs/' + a.job_id) : null;
+  const sig = JSON.stringify([a, j && j.runs]);
+  if (sig === lastSig || (document.activeElement && document.activeElement.closest('#head select'))) return;
+  lastSig = sig; app = a; job = j; renderHead(); renderHistory();
+}
+
+function renderHead() {
+  const [cls, label] = APP_STATUS[app.status], live = agentLive(app);
+  const link = /^https?:/i.test(app.url || '') ? app.url : '';
+  const row = (k, v) => v ? `<div>${k}</div><div>${v}</div>` : '';
+  const agentBtn = live ? `<a class="btn" href="/agents#${app.run_id}">Open agent</a>`
+    : job && TO_APPLY.includes(app.status) ? `<button onclick="applyWithAgent(${job.id}, this)" ${job.agent_ok ? '' : `disabled title="${esc(NO_AGENT)}"`}>Apply with agent</button>` : '';
+  $('head').innerHTML = `<div class="row" style="align-items:flex-start">
+    <div class="grow">
+      <div class="company muted" style="font-weight:600">${esc(app.company)}${job ? ` · via ${esc(SOURCES[job.source] || job.source)}` : ''}</div>
+      <h1 style="margin:4px 0 8px">${esc(app.role || 'Role not set')}</h1>
+      <div><span class="pill ${cls}">${label}</span>${agentBadge(app)}${job && job.status === 'expired' ? '<span class="pill bad">Posting closed</span>' : ''}</div>
+      <div class="kv" style="margin-top:14px">
+        ${row('Applied on', app.applied_at && !TO_APPLY.includes(app.status) ? fmtDate(app.applied_at) : '')}
+        ${row('Apply by', app.deadline ? fmtDate(app.deadline) : '')}
+        ${job ? row('Internship dates', job.period_start ? `<b>${fmtPeriod(job.period_start, job.period_end)}</b>${job.period_estimated ? ` <span class="pill est">estimated from “${esc(job.period_basis)}”</span>` : ''}` : '<span class="muted">Not stated in the posting</span>')
+          + row('Posted', job.posted_at ? fmtPosted(job.posted_at) : '') + row('Location', esc(job.location || '')) : ''}
+        ${row('Next step', app.next_step || app.next_step_date ? `<b>${esc(app.next_step || 'Follow up')}</b> ${app.next_step_date ? fmtDate(app.next_step_date) : ''}` : '')}
+      </div>
+    </div>
+    <div class="head-actions">
+      <label class="f">Status<select onchange="setStatus(this.value)">${statusOptions(STATUSES, app.status)}</select></label>
+      ${link ? `<a class="btn primary" href="${esc(link)}" target="_blank" rel="noopener">Open job page ↗</a>` : ''}
+      ${agentBtn}
+      ${job ? `<a class="btn" href="/job/${job.id}">View posting</a>` : ''}
+    </div></div>`;
+}
+function renderDetails() { document.querySelectorAll('[data-f]').forEach(el => el.value = app[el.dataset.f] || ''); }
+function renderHistory() {
+  const log = [...app.events.map(e => ({ ts: e.ts, html: esc(e.message) })), ...app.messages.map(m => ({ ts: m.received_at,
+    html: `✉️ <a href="${esc(m.gmail_url)}" target="_blank" rel="noopener">${esc(m.subject || '(no subject)')}</a> <span class="pill est">${MAIL[m.category]}</span>
+      <div class="muted small">${esc(m.from_name || m.from_email)}: ${esc(m.snippet)}</div>` }))].sort((x, y) => y.ts.localeCompare(x.ts));
+  $('history').innerHTML = log.map(e => `<div class="event"><div class="ts" style="min-width:130px">${fmtTime(e.ts)}</div><div style="min-width:0">${e.html}</div></div>`).join('')
+    || '<div class="muted small">Nothing yet.</div>';
+  const runs = job ? job.runs : [];
+  $('runs-panel').style.display = runs.length ? '' : 'none';
+  $('runs').innerHTML = runs.map(r => `<div class="row small" style="padding:4px 0"><a href="/agents#${r.id}">Run #${r.id}</a>
+    <span class="status st-${r.status}">${r.status.replace(/_/g, ' ')}</span><span class="muted">${esc(r.message || '')}</span></div>`).join('');
+}
+
+// ---- tabs
+async function show(name) {
+  tab = TABS.includes(name) ? name : 'overview';
+  history.replaceState(null, '', '#' + tab);
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
+  const needsPosting = tab !== 'overview' && !app.job_id;
+  $('setup').style.display = needsPosting ? '' : 'none';
+  TABS.forEach(t => $('t-' + t).style.display = t === tab && !needsPosting ? '' : 'none');
+  if (tab === 'outreach' && app.job_id && !outreachReady) {
+    outreachReady = true;
+    $('search-status').innerHTML = searchStatus(await api('/api/outreach/status'));
+    await Promise.all([Contacts.load(), Emails.init()]);
+  }
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => show(b.dataset.tab));
+window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+
+async function setUp(btn) {
+  await busy(btn, async () => {
+    await api(`/api/applications/${APP_ID}/posting`, { method: 'POST', body: { description: $('setup-desc').value } });
+    await load(); linkOutreach(); await show(tab);
+  });
+}
+
+// ---- overview
+async function put(body) { await api('/api/applications/' + APP_ID, { method: 'PUT', body }); }
+async function setStatus(status) {
+  try {
+    await put({ status }); await poll(); toast('Saved');
+    document.querySelector('[data-f=applied_at]').value = app.applied_at || '';
+  } catch (e) { toast(e.message, true); }
+}
+async function saveDetails(btn) {
+  const body = {}; document.querySelectorAll('[data-f]').forEach(el => body[el.dataset.f] = el.value);
+  await busy(btn, async () => { await put(body); await load(); toast('Saved'); });
+}
+async function removeJob() {
+  if (!confirm('Remove this job and its history from Job Tracker?' + (app.job_id ? ' Its resume, cover letter and emails are kept, and come back if you add it again.' : ''))) return;
+  await api('/api/applications/' + APP_ID, { method: 'DELETE' }); location.href = '/tracker';
+}
+
+// ---- resume and cover letter
+function renderDocs() {
+  const docs = job.documents;
+  $('n-docs').textContent = docs.length || '';
+  $('docs').innerHTML = docs.map(d => `<div class="run ${currentDoc && d.id === currentDoc.id ? 'sel' : ''}" onclick="openDoc(${d.id})">
+      <b>${d.kind === 'resume' ? 'Tailored resume' : 'Cover letter'}</b><div class="muted small">${fmtTime(d.updated_at)}</div></div>`).join('')
+    || '<div class="muted small">Nothing yet.</div>';
+  $('ed-empty').style.display = docs.length ? 'none' : '';
+  if (!currentDoc && docs.length) openDoc((docs.find(d => d.kind === 'resume') || docs[0]).id);
+}
+async function openDoc(id) {
+  currentDoc = await api(`/api/docs/${id}`);
+  $('editor-panel').style.display = '';
+  $('ed-title').textContent = currentDoc.kind === 'resume' ? 'Tailored resume' : 'Cover letter';
+  $('ed-content').value = currentDoc.content;
+  $('ed-notes').style.display = currentDoc.notes ? '' : 'none';
+  $('ed-notes').textContent = currentDoc.notes ? 'What changed:\n' + currentDoc.notes : '';
+  $('ed-docx').href = `/api/docs/${id}/docx`; $('ed-pdf').href = `/api/docs/${id}/pdf`;
+  renderDocs();
+}
+async function reloadDocs() { job = await api('/api/jobs/' + app.job_id); renderDocs(); }
+async function saveDoc(btn) {
+  await busy(btn, async () => {
+    await api(`/api/docs/${currentDoc.id}`, { method: 'PUT', body: { content: $('ed-content').value } });
+    await reloadDocs(); toast('Saved');
+  });
+}
+async function delDoc() {
+  if (!confirm('Delete this document?')) return;
+  await api(`/api/docs/${currentDoc.id}`, { method: 'DELETE' });
+  currentDoc = null; $('editor-panel').style.display = 'none'; reloadDocs();
+}
+async function gen(kind, btn) {
+  await busy(btn, async () => {
+    toast('Working with Gemini… this takes 10–60 seconds');
+    const d = await api(`/api/jobs/${app.job_id}/${kind}`, { method: 'POST', body: kind === 'cover' ? { instructions: $('cover-extra').value } : {} });
+    await reloadDocs(); await openDoc(d.id); renderDesc();
+  });
+}
+
+// ---- job description
+function renderDesc() {
+  const text = job.description || '', short = !job.description_by_you && text.length < 600;
+  $('desc').textContent = text || 'No description yet.';
+  $('fetch-btn').style.display = job.no_automation ? 'none' : '';
+  document.querySelectorAll('.short-desc').forEach(el => {
+    el.style.display = short && (job.no_automation || !job.url) ? '' : 'none';
+    el.innerHTML = `${text ? 'The app only has a short preview of this job description.' : "The app doesn't have this job's description."}
+      Open the job page, copy the full text and <a href="#" onclick="show('description'); editDesc(true); return false">paste it here</a> so your resume and emails match the job.`;
+  });
+}
+function editDesc(open) {
+  const on = open === true || $('desc-edit').style.display === 'none';
+  $('desc-edit').style.display = on ? '' : 'none'; $('desc').style.display = on ? 'none' : '';
+  if (on) { $('desc-text').value = job.description || ''; $('desc-text').focus(); }
+}
+async function saveDesc(btn) {
+  await busy(btn, async () => {
+    await api(`/api/jobs/${app.job_id}/description`, { method: 'PUT', body: { description: $('desc-text').value } });
+    job = await api('/api/jobs/' + app.job_id); renderDesc(); renderHead(); editDesc(); toast('Saved');
+  });
+}
+async function fetchDesc(btn) {
+  if (job.description_by_you && !confirm('Replace the description you pasted with the one on the job page?')) return;
+  await busy(btn, async () => {
+    const r = await api(`/api/jobs/${app.job_id}/description`, { method: 'POST' });
+    if (!r.description) return toast('Could not read the description from the job page. Paste it instead.', true);
+    job = await api('/api/jobs/' + app.job_id); renderDesc(); renderHead(); toast('Description updated');
+  });
+}
+
+// ---- outreach: the same contacts and emails as the Recruiters and Emails pages, for this job only
+function linkOutreach() { Contacts.jobId = Emails.jobId = app.job_id; }
+Contacts.onLoad = list => Emails.contactOptions(list);
+Contacts.onDraft = async e => { await Emails.pick(e.id); $('email-editor').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+Emails.onList = list => { $('n-emails').textContent = list.length || ''; };
+
+load().then(async () => {
+  linkOutreach();
+  $('n-emails').textContent = app.emails_sent + app.email_drafts || '';
+  await show(location.hash.slice(1));
+  setInterval(() => poll().catch(() => {}), 10000);
+}).catch(e => toast(e.message, true));
+</script>
+{% endblock %}

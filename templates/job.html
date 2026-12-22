@@ -4,51 +4,25 @@
 <div class="row" style="margin-bottom:12px"><a href="/" class="small">← All postings</a></div>
 <div id="head" class="panel"><div class="empty">Loading…</div></div>
 
-<div class="grid2">
+<div class="grid2" style="grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)">
+  <div class="panel">
+    <div class="row"><h2 class="grow" style="margin:0">Job description</h2>
+      <button class="sm" onclick="fetchDesc(this)">Fetch / refresh</button></div>
+    <div id="desc" class="desc" style="margin-top:10px"></div>
+  </div>
   <div>
-    <div class="panel">
-      <div class="row"><h2 class="grow" style="margin:0">Job description</h2>
-        <button class="sm" onclick="fetchDesc(this)">Fetch / refresh</button></div>
-      <div id="desc" class="desc" style="margin-top:10px"></div>
-    </div>
+    <div class="panel" id="tracker-panel"></div>
     <div class="panel">
       <h2>My notes</h2>
       <textarea id="notes" placeholder="Referral contact, deadlines, interview notes…"></textarea>
       <div class="row" style="margin-top:8px"><button class="sm" onclick="saveNotes(this)">Save notes</button></div>
     </div>
   </div>
-
-  <div>
-    <div class="panel">
-      <h2>Tailored documents</h2>
-      <p class="muted small" style="margin-top:0">The AI (Gemini) rewrites your master resume for this posting without inventing anything,
-        and drafts a cover letter in your own voice (from the writing samples on the Profile page).
-        The agent uploads the newest tailored versions when it applies.</p>
-      <div class="row">
-        <button class="primary" onclick="gen('tailor', this)">Tailor my resume</button>
-        <button class="primary" onclick="gen('cover', this)">Write cover letter</button>
-        <input type="text" id="cover-extra" class="grow" placeholder="Optional: anything to mention in the cover letter">
-      </div>
-      <div id="docs" style="margin-top:14px"></div>
-    </div>
-    <div class="panel" id="editor-panel" style="display:none">
-      <div class="row"><h2 class="grow" style="margin:0" id="ed-title"></h2>
-        <a class="btn sm" id="ed-docx">DOCX</a><a class="btn sm" id="ed-pdf">PDF</a></div>
-      <div id="ed-notes" class="callout info small" style="display:none;margin-top:10px;white-space:pre-wrap"></div>
-      <textarea id="ed-content" class="doc-editor code" style="margin-top:10px"></textarea>
-      <div class="row" style="margin-top:8px"><button class="primary sm" onclick="saveDoc(this)">Save edits</button>
-        <button class="sm danger" onclick="delDoc()">Delete</button><span class="muted small">Markdown: # name, ## section, - bullet, **bold**</span></div>
-    </div>
-    <div class="panel">
-      <h2>Agent runs for this posting</h2>
-      <div id="runs"></div>
-    </div>
-  </div>
 </div>
 
 <script>
 const JOB_ID = {{ job_id }};
-let job, currentDoc;
+let job;
 const APP_STATUSES = {{ statuses|tojson }};
 
 async function load() {
@@ -76,71 +50,27 @@ async function load() {
           <button style="align-self:flex-end" onclick="saveDates(this)">Save dates</button>
         </div>
       </div>
-      <div style="display:flex;flex-direction:column;gap:8px;align-items:stretch;min-width:190px">
-        <select onchange="upd({app_status:this.value})">${APP_STATUSES.map(s => `<option ${s === job.app_status ? 'selected' : ''}>${s}</option>`).join('')}</select>
-        <a class="btn" href="${esc(job.url)}" target="_blank" rel="noopener" style="justify-content:center">Open posting ↗</a>
-        <button class="primary" onclick="apply(this)" style="justify-content:center">Apply with an agent</button>
-        <a class="btn" href="/contacts?job=${job.id}" style="justify-content:center">Find recruiter / HR</a>
-        <a class="btn" href="/emails?job=${job.id}" style="justify-content:center">Draft outreach email</a>
+      <div class="head-actions">
+        <select aria-label="My status" onchange="setStatus(this.value)">${statusOptions(APP_STATUSES, job.app_status)}</select>
+        <a class="btn" href="${esc(job.url)}" target="_blank" rel="noopener">Open posting ↗</a>
+        ${job.application_id ? `<a class="btn primary" href="/tracker/${job.application_id}">Open in Job Tracker</a>`
+          : '<button class="primary" onclick="addToTracker(this)">Add to Job Tracker</button>'}
+        <button onclick="applyWithAgent(${job.id}, this)" ${job.agent_ok ? 'title="Starts an agent and adds the job to Job Tracker"' : `disabled title="${esc(NO_AGENT)}"`}>Apply with agent</button>
       </div>
     </div>`;
   document.getElementById('desc').textContent = job.description || 'No description stored yet. Press “Fetch / refresh”.';
   document.getElementById('notes').value = job.notes || '';
-  renderDocs();
-  document.getElementById('runs').innerHTML = job.runs.length ? job.runs.map(r =>
-    `<div class="row small" style="padding:4px 0"><a href="/agents#${r.id}">Run #${r.id}</a>
-     <span class="status st-${r.status}">${r.status.replace(/_/g, ' ')}</span><span class="muted">${esc(r.message || '')}</span></div>`).join('')
-    : '<div class="muted small">No agent runs yet.</div>';
-}
-
-function renderDocs() {
-  const el = document.getElementById('docs');
-  if (!job.documents.length) { el.innerHTML = '<div class="muted small">No documents yet.</div>'; return; }
-  el.innerHTML = job.documents.map(d => `<div class="row small" style="padding:4px 0">
-      <span class="pill ${d.kind === 'resume' ? 'kw' : 'loc'}">${d.kind === 'resume' ? 'Resume' : 'Cover letter'}</span>
-      <a href="#" onclick="openDoc(${d.id});return false">${esc(d.title)}</a><span class="muted">${fmtTime(d.updated_at)}</span></div>`).join('');
-}
-
-async function openDoc(id) {
-  currentDoc = await api(`/api/docs/${id}`);
-  document.getElementById('editor-panel').style.display = '';
-  document.getElementById('ed-title').textContent = currentDoc.kind === 'resume' ? 'Tailored resume' : 'Cover letter';
-  document.getElementById('ed-content').value = currentDoc.content;
-  const n = document.getElementById('ed-notes');
-  n.style.display = currentDoc.notes ? '' : 'none';
-  n.textContent = currentDoc.notes ? 'What changed:\n' + currentDoc.notes : '';
-  document.getElementById('ed-docx').href = `/api/docs/${id}/docx`;
-  document.getElementById('ed-pdf').href = `/api/docs/${id}/pdf`;
-  document.getElementById('editor-panel').scrollIntoView({ behavior: 'smooth' });
-}
-
-async function saveDoc(btn) {
-  await busy(btn, async () => {
-    await api(`/api/docs/${currentDoc.id}`, { method: 'PUT', body: { content: document.getElementById('ed-content').value } });
-    toast('Saved');
-  });
-}
-async function delDoc() {
-  if (!confirm('Delete this document?')) return;
-  await api(`/api/docs/${currentDoc.id}`, { method: 'DELETE' });
-  document.getElementById('editor-panel').style.display = 'none';
-  load();
-}
-
-async function gen(kind, btn) {
-  await busy(btn, async () => {
-    toast('Working with Gemini… this takes 10–60 seconds');
-    const body = kind === 'cover' ? { instructions: document.getElementById('cover-extra').value } : {};
-    const d = await api(`/api/jobs/${JOB_ID}/${kind}`, { method: 'POST', body });
-    await load();
-    openDoc(d.id);
-  });
+  const t = job.application_id;
+  document.getElementById('tracker-panel').innerHTML = `<h2>Job Tracker</h2>
+    <p class="muted small" style="margin-top:0">${t ? 'This job is in your Job Tracker. Its resume, cover letter, outreach emails and history are kept there.'
+      : 'Add this job to tailor your resume for it, draft outreach emails and follow its progress in one place.'}</p>
+    ${t ? `<div class="row" style="gap:6px"><a class="btn sm" href="/tracker/${t}#resume">Tailor resume</a><a class="btn sm" href="/tracker/${t}#outreach">Outreach emails</a></div>` : ''}`;
 }
 
 async function fetchDesc(btn) {
   await busy(btn, async () => {
     const r = await api(`/api/jobs/${JOB_ID}/description`, { method: 'POST' });
-    document.getElementById('desc').textContent = r.description || 'Could not fetch the description automatically. Paste it into your notes.';
+    document.getElementById('desc').textContent = r.description || 'Could not fetch the description automatically. Add the job to Job Tracker and paste it there.';
   });
 }
 function editDates() { const e = document.getElementById('date-edit'); e.style.display = e.style.display === 'none' ? 'flex' : 'none'; }
@@ -148,12 +78,10 @@ async function saveDates(btn) {
   await busy(btn, async () => { await upd({ period_start: document.getElementById('d-start').value, period_end: document.getElementById('d-end').value }); load(); });
 }
 async function upd(body) { await api(`/api/jobs/${JOB_ID}`, { method: 'POST', body }); toast('Saved'); }
+async function setStatus(v) { try { await upd({ app_status: v }); await load(); } catch (e) { toast(e.message, true); } }
 async function saveNotes(btn) { await busy(btn, () => upd({ notes: document.getElementById('notes').value })); }
-async function apply(btn) {
-  await busy(btn, async () => {
-    const r = await api(`/api/jobs/${JOB_ID}/apply`, { method: 'POST' });
-    location.href = '/agents#' + r.run_id;
-  });
+async function addToTracker(btn) {
+  await busy(btn, async () => { await trackJob(JOB_ID); toast('Added to Job Tracker'); await load(); });
 }
 load();
 </script>

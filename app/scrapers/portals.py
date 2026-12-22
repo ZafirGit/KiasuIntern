@@ -322,7 +322,7 @@ def scrape_email_alerts(ctx: dict, log: Log) -> Iterator[Batch]:
     from . import email_alerts
     b = Batch(source="email_alerts", board=None, complete=False)
     if not gmail.connected():
-        log("email alerts: skipped, Gmail is not connected (see the Applications page)")
+        log("email alerts: skipped, Gmail is not connected (see Job Tracker)")
     else:
         try:
             b.postings = email_alerts.scrape(ctx, log)

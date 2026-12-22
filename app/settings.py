@@ -78,8 +78,9 @@ DEFAULTS: dict = {
         "workable": True,
         "amazon": True,
         # Job boards, opt-in (CLAUDE.md rule 6): logged-out, slow, at most every few hours
-        "jobspy": False,            # LinkedIn + Indeed search results through python-jobspy
-        "jobstreet_web": False,     # JobStreet search results
+        "indeed_search": False,     # Indeed search results through python-jobspy
+        "linkedin_search": False,   # LinkedIn search results through python-jobspy (blocks after a few requests)
+        "jobstreet_web": False,     # JobStreet search results (has always been blocked)
     },
     "job_boards": {
         "searches": ["software engineer intern", "data intern", "cybersecurity intern"],
@@ -154,6 +155,21 @@ def _put(key: str, value: dict) -> None:
         "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         (key, json.dumps(value)),
     )
+
+
+def upgrade() -> None:
+    """Once: LinkedIn and Indeed used to share the "jobspy" switch. Indeed keeps its setting. LinkedIn and JobStreet
+    are switched off because they block the app (owner's choice, 22 Dec 2026); they can be turned on again."""
+    if db.query_one("SELECT 1 FROM settings WHERE key='board_switches'"):
+        return
+    row = db.query_one("SELECT value FROM settings WHERE key='settings'")
+    stored = db.jloads(row["value"], {}) if row else {}
+    if isinstance(stored.get("sources"), dict):
+        src = stored["sources"]
+        src["indeed_search"] = bool(src.pop("jobspy", src.get("indeed_search")))
+        src["linkedin_search"] = src["jobstreet_web"] = False
+        _put("settings", stored)
+    _put("board_switches", {"done": True})
 
 
 def get_settings() -> dict:

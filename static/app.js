@@ -85,6 +85,30 @@ const SOURCES = { mycareersfuture: 'MyCareersFuture', internsg: 'INTERNSG', care
   greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters', workday: 'Workday',
   successfactors: 'SuccessFactors', workable: 'Workable', amazon: 'Amazon', manual: 'Added by me',
   linkedin_search: 'LinkedIn search', indeed_search: 'Indeed search', jobstreet_search: 'JobStreet search' };
+// Your status for a job. "saved" is the first stage in Job Tracker.
+const APP_STATUS = { new: ['est', 'New'], saved: ['todo', 'To apply'], applying: ['todo', 'Applying'], applied: ['kw', 'Applied'],
+  assessment: ['warn', 'Assessment'], interview: ['warn', 'Interview'], offer: ['ok', 'Offer'], rejected: ['bad', 'Rejected'],
+  withdrawn: ['est', 'Withdrawn'], ignored: ['est', 'Ignored'] };
+const TO_APPLY = ['saved', 'applying'];
+const statusOptions = (all, cur) => all.map(s => `<option value="${s}" ${s === cur ? 'selected' : ''}>${APP_STATUS[s][1]}</option>`).join('');
+
+// Who applied: an agent or you. `a` is a job from Job Tracker.
+const ROBOT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14h.01M15 14h.01"/></svg>';
+const agentLive = a => ['queued', 'running', 'waiting_input', 'waiting_user', 'ready_to_submit'].includes(a.run_status);
+function agentBadge(a) {
+  if (a.via_agent) return `<span class="pill agent">${ROBOT}Applied with agent</span>`;
+  if (agentLive(a)) return `<a class="pill agent" href="/agents#${a.run_id}">${ROBOT}${['queued', 'running'].includes(a.run_status) ? 'Agent applying' : 'Agent needs you'}</a>`;
+  return TO_APPLY.includes(a.status) ? '' : '<span class="pill est">Applied manually</span>';
+}
+const NO_AGENT = "LinkedIn, Indeed and similar job boards don't allow automated visitors. Add the job to your Job Tracker and apply yourself.";
+// Put a posting in Job Tracker without starting an agent. Returns its tracker id.
+async function trackJob(jobId) { return (await api(`/api/jobs/${jobId}/track`, { method: 'POST' })).application_id; }
+async function applyWithAgent(jobId, btn) {
+  await busy(btn, async () => {
+    const r = await api(`/api/jobs/${jobId}/apply`, { method: 'POST' });
+    toast('Agent started'); setTimeout(() => location.href = '/agents#' + r.run_id, 500);
+  });
+}
 const lines = s => (s || '').split('\n').map(x => x.trim()).filter(Boolean);
 
 // Nav badge: agents waiting for you.
